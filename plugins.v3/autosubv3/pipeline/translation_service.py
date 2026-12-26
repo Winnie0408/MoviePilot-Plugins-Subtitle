@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -95,6 +96,7 @@ class TranslationService:
         self._prompt_context: Dict[str, Any] = {}
         self._active_source_lang = ""
         self._active_subtitle_path = ""
+        self._stats_lock = threading.Lock()
 
     @staticmethod
     def _language_display_name(code: Any) -> str:
@@ -194,7 +196,8 @@ class TranslationService:
     def _remember_api_error(self, value: Any) -> None:
         error = re.sub(r"\s+", " ", str(value or "")).strip()
         if error:
-            self._stats()['last_error'] = error[:500]
+            with self._stats_lock:
+                self._stats()['last_error'] = error[:500]
 
     def process_items(self, all_subs: list, items: list, process_batch=None, process_single=None) -> list:
         if self._enable_batch() and len(items) > 1:
@@ -344,8 +347,14 @@ class TranslationService:
 
     def translate_parallel(self, valid_subs: list, translate_to_zh=None):
         total = len(valid_subs)
-        batch_size = self._batch_size()
-        workers = self._parallel_workers()
+        try:
+            batch_size = max(1, int(self._batch_size() or 1))
+        except (TypeError, ValueError):
+            batch_size = 20
+        try:
+            workers = max(1, int(self._parallel_workers() or 1))
+        except (TypeError, ValueError):
+            workers = 1
 
         batches = []
         for i in range(0, total, batch_size):
@@ -355,21 +364,43 @@ class TranslationService:
                 batch_map[i + j] = item
             batches.append((i, batch_map))
 
-        self._logger.info(f"[翻译] 并行模式 - 共 {len(batches)} 批次，每批 {batch_size} 条，并发 {workers} 线程")
+        actual_workers = min(workers, max(1, len(batches)))
+        self._logger.info(f"[翻译] 并行模式 - 共 {len(batches)} 批次，每批 {batch_size} 条，并发上限 {actual_workers} 线程")
         results = {}
 
-        def process_batch(batch_start_idx, batch_map, stats):
+        # 在主线程预先渲染好每个批次的提示词，工作线程只负责网络请求与结果回填，
+        # 避免多个线程同时访问自定义提示词模板/上下文，也避免模板渲染占用并发槽位。
+        prepared_batches = []
+        for start_idx, batch_map in batches:
+            batch_list = list(batch_map.values())
+            batch_texts = [item.content.strip() for item in batch_list]
+            batch_items = [
+                {"id": idx, "text": clean_subtitle_text(text)}
+                for idx, text in enumerate(batch_texts, 1)
+            ]
+            try:
+                system_prompt, user_prompt = self._build_prompts("batch", items=batch_items)
+            except Exception as exc:
+                self._logger.warning(f"[翻译] 批次 {start_idx} 构建批量提示词失败，使用内置默认提示词：{exc}")
+                system_prompt, user_prompt = "", ""
+            prepared_batches.append((start_idx, batch_map, batch_texts, system_prompt, user_prompt))
+
+        stats = {"batch_ok": 0, "batch_fail": 0, "line_ok": 0}
+        stats_lock = threading.Lock()
+
+        def add_stats(**deltas):
+            with stats_lock:
+                for key, value in deltas.items():
+                    stats[key] += value
+
+        def process_batch(prepared):
+            batch_start_idx, batch_map, batch_texts, system_prompt, user_prompt = prepared
             self._raise_if_task_cancelled()
+            self._logger.debug(f"[翻译] 批次 {batch_start_idx} 开始请求（线程 {threading.current_thread().name}）")
             batch_list = list(batch_map.values())
             indices = list(batch_map.keys())
 
             try:
-                batch_texts = [item.content.strip() for item in batch_list]
-                batch_items = [
-                    {"id": idx, "text": clean_subtitle_text(text)}
-                    for idx, text in enumerate(batch_texts, 1)
-                ]
-                system_prompt, user_prompt = self._build_prompts("batch", items=batch_items)
                 client = self._openai()
                 method = client.translate_batch_to_zh
                 prompt_kwargs = filter_call_kwargs(
@@ -378,11 +409,11 @@ class TranslationService:
                 )
                 ret, translations = method(batch_texts, **prompt_kwargs)
                 self._raise_if_task_cancelled()
-                if ret and translations and all(t is not None for t in translations):
+                if ret and translations and len(translations) == len(batch_list) and all(t is not None for t in translations):
                     for item, trans in zip(batch_list, translations):
                         item.content = self.format_translated_content(item.content, trans)
-                    stats["batch_ok"] += 1
-                    stats["line_ok"] += len(translations)
+                    add_stats(batch_ok=1, line_ok=len(translations))
+                    self._logger.debug(f"[翻译] 批次 {batch_start_idx} 批量完成（线程 {threading.current_thread().name}）")
                     return {gidx: batch_map[gidx] for gidx in indices}
                 self._remember_api_error(getattr(self._openai(), "last_error", ""))
             except UserInterruptException:
@@ -406,17 +437,14 @@ class TranslationService:
                         item.content = "[翻译失败]"
                     else:
                         item.content = self.format_translated_content(item.content, "[翻译失败]")
-            stats["line_ok"] += line_ok_count
-            stats["batch_fail"] += 1
+            add_stats(batch_fail=1, line_ok=line_ok_count)
             self._logger.info(f"[翻译] 批次 {batch_start_idx} 降级逐行完成：{line_ok_count}/{len(indices)} 条成功")
             return {gidx: batch_map[gidx] for gidx in indices}
 
-        stats = {"batch_ok": 0, "batch_fail": 0, "line_ok": 0}
         last_report_pct = -10
 
-        with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = {executor.submit(process_batch, start_idx, bmap, stats): start_idx
-                       for start_idx, bmap in batches}
+        with ThreadPoolExecutor(max_workers=actual_workers) as executor:
+            futures = [executor.submit(process_batch, prepared) for prepared in prepared_batches]
 
             for future in as_completed(futures):
                 self._raise_if_task_cancelled()
