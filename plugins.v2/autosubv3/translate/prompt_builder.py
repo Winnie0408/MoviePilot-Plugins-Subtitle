@@ -115,11 +115,18 @@ def render_template(source: Any, context: Mapping[str, Any]) -> str:
 
 
 def clean_subtitle_text(text: Any) -> str:
-    """与 OpenAi._clean_text 保持一致的字幕文本清洗逻辑。"""
-    text = text or ""
+    """清洗字幕文本。
+
+    仅删除紧邻 SRT 时间轴前的序号行，保留纯数字字幕内容（如 "1984"、"24"），
+    避免字幕正文被误删导致模型收到空文本。
+    """
+    text = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(
+        r'(?m)^\s*\d+\s*\n(?=\s*\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3})',
+        '',
+        text,
+    )
     text = re.sub(r'\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}', '', text)
-    text = re.sub(r'^\s*\d+\s*$', '', text, flags=re.MULTILINE)
-    text = re.sub(r'^\s*\d+\s*\n', '', text)
     text = re.sub(r'([\u4e00-\u9fff])\s+([\u4e00-\u9fff])', r'\1\2', text)
     text = re.sub(r'([\u4e00-\u9fff])\s+([a-zA-Z0-9])', r'\1\2', text)
     text = re.sub(r'([a-zA-Z0-9])\s+([\u4e00-\u9fff])', r'\1\2', text)

@@ -732,6 +732,8 @@ def _parse_nfo_root(root: Any) -> tuple:
     meta["media_type"] = "tv" if is_tv else "movie"
 
     title = _nfo_first_text(root, "title")
+    if not title and not is_episode:
+        title = _nfo_first_text(root, "name")
     showtitle = _nfo_first_text(root, "showtitle")
     original_title = _nfo_first_text(root, "originaltitle")
     if is_episode:
@@ -768,6 +770,10 @@ def _parse_nfo_root(root: Any) -> tuple:
     release_date = _nfo_first_text(root, "premiered", "aired", "releasedate", "release_date")
     if release_date:
         meta["release_date"] = release_date
+        if not meta.get("year"):
+            release_year = _to_year(release_date)
+            if release_year:
+                meta["year"] = release_year
 
     rating = _nfo_float(_nfo_first_text(root, "rating"))
     if rating > 0:

@@ -162,7 +162,7 @@ class OpenAiEndpointPool:
         self._failed_at: Dict[str, float] = {}
         self._clients: Dict[str, OpenAi] = {}
         self._client_errors: Dict[str, str] = {}
-        self._last_error = ""
+        self._error_state = threading.local()
         for endpoint in self._endpoints:
             try:
                 self._clients[endpoint["id"]] = client_factory(
@@ -185,10 +185,12 @@ class OpenAiEndpointPool:
                     error,
                 )
 
+    def _set_last_error(self, value: str) -> None:
+        self._error_state.value = str(value or "")
+
     @property
     def last_error(self) -> str:
-        with self._lock:
-            return self._last_error
+        return getattr(self._error_state, "value", "")
 
     @property
     def model(self) -> str:
@@ -230,7 +232,7 @@ class OpenAiEndpointPool:
     def _record_success(self, endpoint: Dict[str, Any]) -> None:
         with self._lock:
             self._failed_at.pop(endpoint["id"], None)
-            self._last_error = ""
+        self._set_last_error("")
         if endpoint["id"] != self._active_id:
             callback = getattr(self._logger, "debug", None)
             if callback:
@@ -238,8 +240,7 @@ class OpenAiEndpointPool:
 
     def _all_failed(self, failures: List[str]) -> str:
         message = "；".join(failures) or "没有可用的 AI API 端点"
-        with self._lock:
-            self._last_error = message
+        self._set_last_error(message)
         self._logger.error("[AutoSubv3] 所有 AI API 端点均失败：%s", message)
         return message
 

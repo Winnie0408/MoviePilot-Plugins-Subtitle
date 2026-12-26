@@ -396,6 +396,17 @@ class AutoSubv3CompatMixin:
         except Exception as exc:
             logger.debug("[AutoSubv3] 保存临时字幕记录失败：%s", exc)
 
+    @staticmethod
+    def _temp_source_path_key(path: str) -> str:
+        """跨平台统一临时字幕路径比较键（Windows 下忽略大小写和斜杠差异）。"""
+        text = str(path or "").strip()
+        if not text:
+            return ""
+        try:
+            return os.path.normcase(os.path.abspath(text))
+        except Exception:
+            return os.path.normcase(text)
+
     def _remember_temp_source_subtitle(self, source_path: str) -> None:
         """记录插件生成的临时原语言字幕，便于后续运行即使它被当作外挂字幕也能按开关清理。"""
         source = str(source_path or "").strip()
@@ -405,8 +416,9 @@ class AutoSubv3CompatMixin:
             normalized = os.path.abspath(source)
         except Exception:
             normalized = source
+        key = self._temp_source_path_key(normalized)
         paths = self._load_temp_source_subtitles()
-        if normalized not in paths:
+        if all(self._temp_source_path_key(item) != key for item in paths):
             paths.append(normalized)
             self._save_temp_source_subtitles(paths)
 
@@ -414,13 +426,11 @@ class AutoSubv3CompatMixin:
         source = str(source_path or "").strip()
         if not source:
             return
-        try:
-            normalized = os.path.abspath(source)
-        except Exception:
-            normalized = source
+        key = self._temp_source_path_key(source)
         paths = self._load_temp_source_subtitles()
-        if normalized in paths:
-            self._save_temp_source_subtitles([item for item in paths if item != normalized])
+        remaining = [item for item in paths if self._temp_source_path_key(item) != key]
+        if len(remaining) != len(paths):
+            self._save_temp_source_subtitles(remaining)
 
     @staticmethod
     def _matches_plugin_temp_name(video_file: str, source_path: str) -> bool:
@@ -485,10 +495,16 @@ class AutoSubv3CompatMixin:
         source_value = str(getattr(resolved_source, "value", resolved_source) or "")
         source = str(source_path or "").strip()
         if not source or not os.path.isfile(source):
+            if source and not os.path.exists(source):
+                self._forget_temp_source_subtitle(source)
             return False
         try:
             normalized = os.path.abspath(source)
-            known_temp = normalized in self._load_temp_source_subtitles()
+            source_key = self._temp_source_path_key(normalized)
+            known_temp = any(
+                self._temp_source_path_key(item) == source_key
+                for item in self._load_temp_source_subtitles()
+            )
         except Exception:
             normalized = source
             known_temp = False

@@ -236,12 +236,14 @@ class TranslationService:
         idx = all_subs.index(item)
         context = self.get_context(all_subs, [idx], is_batch=False) if self._context_window() > 0 else None
         success, trans = (translate_to_zh or self.translate_to_zh)(item.content, context)
-
         if success:
-            item.content = self.format_translated_content(item.content, extract_translation_text(trans))
-            self._stats()['line_fallback'] += 1
-            self._stats()['translated'] += 1
-            return item
+            translated_text = extract_translation_text(trans)
+            if str(translated_text or "").strip():
+                item.content = self.format_translated_content(item.content, translated_text)
+                self._stats()['line_fallback'] += 1
+                self._stats()['translated'] += 1
+                return item
+            success, trans = False, "AI 返回空译文"
 
         self._remember_api_error(trans)
         if self._output_mode() == 'chinese_only':
@@ -409,7 +411,12 @@ class TranslationService:
                 )
                 ret, translations = method(batch_texts, **prompt_kwargs)
                 self._raise_if_task_cancelled()
-                if ret and translations and len(translations) == len(batch_list) and all(t is not None for t in translations):
+                if (
+                    ret
+                    and translations
+                    and len(translations) == len(batch_list)
+                    and all(isinstance(t, str) and t.strip() for t in translations)
+                ):
                     for item, trans in zip(batch_list, translations):
                         item.content = self.format_translated_content(item.content, trans)
                     add_stats(batch_ok=1, line_ok=len(translations))
@@ -429,14 +436,17 @@ class TranslationService:
                 context = self.get_context(valid_subs, [gidx], is_batch=False) if self._context_window() > 0 else None
                 success, trans = translate(item.content, context, max_retries=1)
                 if success:
-                    line_ok_count += 1
-                    item.content = self.format_translated_content(item.content, extract_translation_text(trans))
+                    translated_text = extract_translation_text(trans)
+                    if str(translated_text or "").strip():
+                        line_ok_count += 1
+                        item.content = self.format_translated_content(item.content, translated_text)
+                        continue
+                    success, trans = False, "AI 返回空译文"
+                self._remember_api_error(trans)
+                if self._output_mode() == 'chinese_only':
+                    item.content = "[翻译失败]"
                 else:
-                    self._remember_api_error(trans)
-                    if self._output_mode() == 'chinese_only':
-                        item.content = "[翻译失败]"
-                    else:
-                        item.content = self.format_translated_content(item.content, "[翻译失败]")
+                    item.content = self.format_translated_content(item.content, "[翻译失败]")
             add_stats(batch_fail=1, line_ok=line_ok_count)
             self._logger.info(f"[翻译] 批次 {batch_start_idx} 降级逐行完成：{line_ok_count}/{len(indices)} 条成功")
             return {gidx: batch_map[gidx] for gidx in indices}

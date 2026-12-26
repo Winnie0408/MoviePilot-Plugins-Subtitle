@@ -1,4 +1,5 @@
-﻿import time
+﻿import threading
+import time
 import random
 import re
 import json
@@ -31,7 +32,8 @@ class OpenAi:
         self._api_url = api_url
         self._logger = logger
         self._endpoint_name = endpoint_name or "默认线路"
-        self._last_error = ""
+        self._error_state = threading.local()
+        self._set_last_error("")
         base_url = self._api_url if compatible else self._api_url + "/v1"
 
         if proxy and proxy.get("https"):
@@ -78,9 +80,12 @@ class OpenAi:
     def model(self) -> str:
         return self._model
 
+    def _set_last_error(self, value) -> None:
+        self._error_state.value = "" if value is None else str(value)
+
     @property
     def last_error(self) -> str:
-        return self._last_error
+        return getattr(self._error_state, "value", "")
 
     def _log(self, level: str, message: str, *args) -> None:
         callback = getattr(self._logger, level, None) if self._logger else None
@@ -102,7 +107,7 @@ class OpenAi:
             temperature=0,
             max_tokens=8,
         )
-        self._last_error = ""
+        self._set_last_error("")
         return (completion.choices[0].message.content or "").strip()
 
     @staticmethod
@@ -170,11 +175,13 @@ class OpenAi:
                 )
                 result = completion.choices[0].message.content.strip()
                 result = self._clean_text(result)
-                self._last_error = ""
+                if not result.strip():
+                    raise ValueError("AI 返回空译文")
+                self._set_last_error("")
                 return True, result
             except Exception as e:
                 last_error = sanitize_api_error(e, self._api_key, self._api_url)
-                self._last_error = last_error
+                self._set_last_error(last_error)
                 if attempt < max_retries:
                     sleep_time = (2 ** attempt) + random.uniform(0.1, 0.9)
                     self._log(
@@ -303,10 +310,14 @@ class OpenAi:
                 for item in output_batch:
                     idx = int(item["id"]) - 1
                     zh = self._clean_text(item["zh"])
+                    if not zh.strip():
+                        raise ValueError(f"清洗后译文为空: id={item.get('id')}")
                     if 0 <= idx < len(translations):
                         translations[idx] = zh
+                if any(t is None or not str(t).strip() for t in translations):
+                    raise ValueError("批量译文存在缺失条目")
 
-                self._last_error = ""
+                self._set_last_error("")
                 self._log(
                     "debug",
                     "[AutoSubv3] AI 批量翻译成功 endpoint=%s model=%s count=%s %s",
@@ -319,7 +330,7 @@ class OpenAi:
 
             except Exception as e:
                 last_error = sanitize_api_error(e, self._api_key, self._api_url)
-                self._last_error = last_error
+                self._set_last_error(last_error)
                 if attempt < max_retries:
                     sleep_time = (2 ** attempt) + random.uniform(0.1, 0.9)
                     self._log(
