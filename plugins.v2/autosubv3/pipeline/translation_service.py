@@ -1,11 +1,43 @@
+import json
+import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Callable, List, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import srt
 
 from ..core.models import TranslationQualityException, UserInterruptException
+from ..translate.prompt_builder import PromptBuilder, clean_subtitle_text, extract_translation_text, filter_call_kwargs
+
+_LANGUAGE_DISPLAY_NAMES = {
+    "en": "英语",
+    "eng": "英语",
+    "ja": "日语",
+    "jpn": "日语",
+    "ko": "韩语",
+    "kor": "韩语",
+    "fr": "法语",
+    "fra": "法语",
+    "de": "德语",
+    "deu": "德语",
+    "es": "西班牙语",
+    "spa": "西班牙语",
+    "ru": "俄语",
+    "rus": "俄语",
+    "it": "意大利语",
+    "ita": "意大利语",
+    "pt": "葡萄牙语",
+    "por": "葡萄牙语",
+    "zh": "中文",
+    "chi": "中文",
+    "zho": "中文",
+    "und": "未知语言",
+}
+_OUTPUT_MODE_NAMES = {
+    "bilingual": "双语字幕（译文+原文）",
+    "chinese_only": "纯中文字幕",
+}
 
 
 class TranslationService:
@@ -40,6 +72,7 @@ class TranslationService:
         context_window: Callable[[], int],
         max_retries: Callable[[], int],
         max_translation_failure_rate: Callable[[], float],
+        prompt_builder: Optional[Any] = None,
     ):
         self._logger = logger
         self._load_srt = load_srt
@@ -58,6 +91,59 @@ class TranslationService:
         self._context_window = context_window
         self._max_retries = max_retries
         self._max_translation_failure_rate = max_translation_failure_rate
+        self._prompt_builder = prompt_builder or PromptBuilder(logger=logger)
+        self._prompt_context: Dict[str, Any] = {}
+        self._active_source_lang = ""
+        self._active_subtitle_path = ""
+
+    @staticmethod
+    def _language_display_name(code: Any) -> str:
+        text = str(code or "").strip()
+        if not text:
+            return ""
+        return _LANGUAGE_DISPLAY_NAMES.get(text.lower(), text)
+
+    def _build_prompt_variables(self, mode: str, *, text: Any = None, context: Any = None, items: Any = None) -> Dict[str, Any]:
+        variables: Dict[str, Any] = dict(self._prompt_context or {})
+        source_lang = self._active_source_lang or ""
+        output_mode = self._output_mode() or "bilingual"
+        variables.update(
+            {
+                "mode": mode,
+                "source_lang": source_lang,
+                "source_lang_name": self._language_display_name(source_lang),
+                "output_mode": output_mode,
+                "output_mode_name": _OUTPUT_MODE_NAMES.get(output_mode, output_mode),
+                "target_language": "简体中文",
+                "subtitle_file": os.path.basename(self._active_subtitle_path or ""),
+                "subtitle_path": self._active_subtitle_path or "",
+            }
+        )
+        if mode == "batch":
+            batch_items = [dict(item) for item in (items or [])]
+            variables["items"] = batch_items
+            variables["items_json"] = json.dumps(batch_items, ensure_ascii=False)
+            variables["batch_size"] = len(batch_items)
+            variables["count"] = len(batch_items)
+            variables["text"] = "\n".join(str(item.get("text") or "") for item in batch_items)
+            variables["context"] = ""
+        else:
+            variables["text"] = clean_subtitle_text(text)
+            variables["context"] = clean_subtitle_text(context) if context else ""
+            variables["items"] = []
+            variables["items_json"] = "[]"
+            variables["batch_size"] = 1
+            variables["count"] = 1
+        return variables
+
+    def _build_prompts(self, mode: str, *, text: Any = None, context: Any = None, items: Any = None) -> Tuple[str, str]:
+        variables = self._build_prompt_variables(mode, text=text, context=context, items=items)
+        try:
+            system_prompt, user_prompt = self._prompt_builder.build(mode, variables)
+        except Exception as exc:  # pragma: no cover - PromptBuilder 内部已回退，双保险
+            self._logger.warning(f"[翻译] 构建自定义提示词失败，回退内置默认提示词：{exc}")
+            system_prompt, user_prompt = PromptBuilder(logger=self._logger).build(mode, variables)
+        return system_prompt, user_prompt
 
     @staticmethod
     def normalize_subtitle_text_line(value: Any) -> str:
@@ -94,7 +180,16 @@ class TranslationService:
         self._raise_if_task_cancelled()
         if max_retries is None:
             max_retries = self._max_retries()
-        return self._openai().translate_to_zh(text, context, max_retries=max_retries)
+        cleaned_text = clean_subtitle_text(text)
+        cleaned_context = clean_subtitle_text(context) if context else None
+        system_prompt, user_prompt = self._build_prompts("single", text=cleaned_text, context=cleaned_context)
+        client = self._openai()
+        method = client.translate_to_zh
+        prompt_kwargs = filter_call_kwargs(
+            method,
+            {"system_prompt": system_prompt, "user_prompt": user_prompt},
+        )
+        return method(cleaned_text, cleaned_context, max_retries=max_retries, **prompt_kwargs)
 
     def _remember_api_error(self, value: Any) -> None:
         error = re.sub(r"\s+", " ", str(value or "")).strip()
@@ -117,7 +212,7 @@ class TranslationService:
             if not ret:
                 raise Exception(result)
 
-            translated = [line.strip() for line in result.split('\n') if line.strip()]
+            translated = [line.strip() for line in extract_translation_text(result).split('\n') if line.strip()]
             if len(translated) != len(batch):
                 raise Exception(f"批次行数不匹配 {len(translated)}/{len(batch)}")
 
@@ -140,7 +235,7 @@ class TranslationService:
         success, trans = (translate_to_zh or self.translate_to_zh)(item.content, context)
 
         if success:
-            item.content = self.format_translated_content(item.content, trans)
+            item.content = self.format_translated_content(item.content, extract_translation_text(trans))
             self._stats()['line_fallback'] += 1
             self._stats()['translated'] += 1
             return item
@@ -184,6 +279,7 @@ class TranslationService:
         output_mode: str = None,
         translate_parallel=None,
         process_single=None,
+        prompt_context: Dict[str, Any] = None,
     ):
         subs = self._load_srt(source_subtitle)
         valid_subs = subs
@@ -194,7 +290,13 @@ class TranslationService:
             self._logger.info("检测字幕内容为中文，强制使用纯中文字幕输出模式")
             effective_output_mode = 'chinese_only'
         previous_output_mode = self._output_mode()
+        previous_prompt_context = self._prompt_context
+        previous_source_lang = self._active_source_lang
+        previous_subtitle_path = self._active_subtitle_path
         self._set_output_mode(effective_output_mode)
+        self._prompt_context = dict(prompt_context or {})
+        self._active_source_lang = source_lang or ""
+        self._active_subtitle_path = source_subtitle or ""
 
         try:
             if not valid_subs:
@@ -236,6 +338,9 @@ class TranslationService:
                     self._logger.warning("[翻译] 批量失败率过高（%.0f%%），建议检查：1) LLM API稳定性 2) 降低batch_size 3) 检查prompt格式" % (fail_rate * 100))
         finally:
             self._set_output_mode(previous_output_mode)
+            self._prompt_context = previous_prompt_context
+            self._active_source_lang = previous_source_lang
+            self._active_subtitle_path = previous_subtitle_path
 
     def translate_parallel(self, valid_subs: list, translate_to_zh=None):
         total = len(valid_subs)
@@ -260,7 +365,18 @@ class TranslationService:
 
             try:
                 batch_texts = [item.content.strip() for item in batch_list]
-                ret, translations = self._openai().translate_batch_to_zh(batch_texts)
+                batch_items = [
+                    {"id": idx, "text": clean_subtitle_text(text)}
+                    for idx, text in enumerate(batch_texts, 1)
+                ]
+                system_prompt, user_prompt = self._build_prompts("batch", items=batch_items)
+                client = self._openai()
+                method = client.translate_batch_to_zh
+                prompt_kwargs = filter_call_kwargs(
+                    method,
+                    {"system_prompt": system_prompt, "user_prompt": user_prompt},
+                )
+                ret, translations = method(batch_texts, **prompt_kwargs)
                 self._raise_if_task_cancelled()
                 if ret and translations and all(t is not None for t in translations):
                     for item, trans in zip(batch_list, translations):
@@ -283,7 +399,7 @@ class TranslationService:
                 success, trans = translate(item.content, context, max_retries=1)
                 if success:
                     line_ok_count += 1
-                    item.content = self.format_translated_content(item.content, trans)
+                    item.content = self.format_translated_content(item.content, extract_translation_text(trans))
                 else:
                     self._remember_api_error(trans)
                     if self._output_mode() == 'chinese_only':

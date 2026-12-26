@@ -6,7 +6,46 @@ from typing import Any, Callable, Tuple
 
 import iso639
 
+from ..core.media_context import build_media_context
 from ..core.models import OverwritePolicy, ResolvedSource
+from ..translate.prompt_builder import render_template
+
+
+_LANG_ENGLISH_NAMES = {
+    "chi": "Chinese",
+    "eng": "English",
+    "jp": "Japanese",
+    "kr": "Korean",
+    "fre": "French",
+    "fra": "French",
+    "ger": "German",
+    "deu": "German",
+    "spa": "Spanish",
+    "rus": "Russian",
+    "ita": "Italian",
+    "por": "Portuguese",
+    "tha": "Thai",
+    "vie": "Vietnamese",
+    "ara": "Arabic",
+    "hin": "Hindi",
+}
+
+_LANG_CHINESE_NAMES = {
+    "chi": "中文",
+    "eng": "英语",
+    "jp": "日语",
+    "kr": "韩语",
+    "fre": "法语",
+    "fra": "法语",
+    "ger": "德语",
+    "deu": "德语",
+    "spa": "西班牙语",
+    "rus": "俄语",
+    "ita": "意大利语",
+    "por": "葡萄牙语",
+    "tha": "泰语",
+    "vie": "越南语",
+}
 
 
 class SubtitleOutputService:
@@ -19,6 +58,8 @@ class SubtitleOutputService:
         translate_zh: Callable[[], bool],
         translate_preference: Callable[[], str],
         ffmpeg_factory: Callable[[], Any],
+        get_naming_template: Callable[[], str] = None,
+        logger: Any = None,
     ):
         self._get_data_path = get_data_path
         self._normalize_text = normalize_text
@@ -27,6 +68,9 @@ class SubtitleOutputService:
         self._translate_zh = translate_zh
         self._translate_preference = translate_preference
         self._ffmpeg_factory = ffmpeg_factory
+        self._get_naming_template = get_naming_template or (lambda: "")
+        self._logger = logger
+        self._reported_naming_errors = set()
 
     @staticmethod
     def subtitle_lang_suffix(source_lang: Any, output_mode: str = "bilingual") -> str:
@@ -51,6 +95,18 @@ class SubtitleOutputService:
         if output_mode == "chinese_only" or source_suffix in {"chi", "und"}:
             return "chi"
         return f"chi&{source_suffix}"
+
+    @staticmethod
+    def emby_lang_label(source_lang: Any, output_mode: str = "bilingual") -> str:
+        """Emby 友好的语言标签，如 Chinese / ChineseEnglish / ChineseJapanese。"""
+        suffix = SubtitleOutputService.subtitle_lang_suffix(source_lang, output_mode)
+        if "&" not in suffix:
+            return "Chinese"
+        source_code = suffix.split("&", 1)[1]
+        english = _LANG_ENGLISH_NAMES.get(source_code)
+        if english:
+            return f"Chinese{english}"
+        return f"Chinese{source_code.upper()}" if source_code and source_code != "und" else "Chinese"
 
     @classmethod
     def translated_subtitle_path(cls, file_path: str, source_lang: Any = "", output_mode: str = "bilingual") -> str:
@@ -84,6 +140,8 @@ class SubtitleOutputService:
         overwrite_policy: str,
         inherited_variant: str = "",
         inherited_output_path: str = "",
+        video_file: str = "",
+        media_meta: Any = None,
     ) -> Tuple[str, str]:
         policy = self._normalize_overwrite_policy(overwrite_policy)
         variant = self._normalize_text(inherited_variant)
@@ -94,7 +152,127 @@ class SubtitleOutputService:
             variant = self.variant_for_source(resolved_source)
         if not variant:
             variant = "ai"
-        return self.translated_subtitle_path_with_variant(file_path, source_lang, output_mode, variant), variant
+        legacy_path = self.translated_subtitle_path_with_variant(file_path, source_lang, output_mode, variant)
+        custom_path = self.render_custom_output_path(
+            file_path,
+            source_lang,
+            output_mode,
+            variant,
+            resolved_source,
+            video_file=video_file,
+            media_meta=media_meta,
+        )
+        return custom_path or legacy_path, variant
+
+    def _report_naming_error(self, template: str, error: Any) -> None:
+        key = (template, str(error))
+        if key in self._reported_naming_errors:
+            return
+        self._reported_naming_errors.add(key)
+        callback = getattr(self._logger, "error", None) or getattr(self._logger, "warning", None)
+        if callback:
+            callback("[AutoSubv3] 自定义字幕命名模板渲染失败，已回退默认命名：%s", error)
+
+    def render_custom_output_path(
+        self,
+        file_path: str,
+        source_lang: Any,
+        output_mode: str,
+        variant: str,
+        resolved_source: str,
+        video_file: str = "",
+        media_meta: Any = None,
+    ) -> str:
+        template = self._normalize_text(self._get_naming_template())
+        if not template:
+            return ""
+        try:
+            context = self._build_naming_context(
+                file_path,
+                source_lang,
+                output_mode,
+                variant,
+                resolved_source,
+                video_file=video_file,
+                media_meta=media_meta,
+            )
+            rendered = render_template(template, context)
+        except Exception as exc:
+            self._report_naming_error(template, exc)
+            return ""
+        name = str(rendered or "").strip().strip('"').strip()
+        if not name:
+            self._report_naming_error(template, "渲染结果为空")
+            return ""
+        name = name.replace("/", "_").replace("\\", "_")
+        name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name).strip()
+        if not name or name in {".", ".."}:
+            self._report_naming_error(template, "渲染结果不是有效文件名")
+            return ""
+        if not name.lower().endswith(".srt"):
+            name = f"{name}.srt"
+        base_name = name[:-4].strip(" ._")
+        if not base_name or not any(ch.isalnum() for ch in base_name):
+            self._report_naming_error(template, "渲染结果不是有效文件名")
+            return ""
+        directory = os.path.dirname(file_path)
+        return os.path.join(directory, name) if directory else name
+
+    def _build_naming_context(
+        self,
+        file_path: str,
+        source_lang: Any,
+        output_mode: str,
+        variant: str,
+        resolved_source: str,
+        video_file: str = "",
+        media_meta: Any = None,
+    ) -> dict:
+        raw_lang = self._normalize_text(source_lang)
+        normalized_lang = raw_lang.lower().replace("_", "-")
+        primary = normalized_lang.split("-")[0]
+        lang_aliases = {
+            "zh": "chi", "zho": "chi", "chi": "chi", "cmn": "chi", "cn": "chi",
+            "ja": "jp", "jpn": "jp", "jp": "jp",
+            "en": "eng", "eng": "eng",
+            "ko": "kr", "kor": "kr", "kr": "kr",
+        }
+        lang_code = lang_aliases.get(primary) or lang_aliases.get(normalized_lang) or primary[:3] or "und"
+        mode = "chinese_only" if str(output_mode or "").lower() == "chinese_only" else "bilingual"
+        stem = os.path.basename(file_path or "")
+        video_path = video_file or file_path
+        try:
+            context = build_media_context(video_path, media_meta)
+        except Exception:
+            context = {}
+        directory = os.path.dirname(file_path or "")
+        context.update(
+            {
+                "stem": stem,
+                "video_stem": stem,
+                "file_stem": stem,
+                "file_name": os.path.basename(video_file) if video_file else stem,
+                "file_path": file_path,
+                "directory": directory,
+                "folder_name": os.path.basename(directory) if directory else "",
+                "lang": raw_lang,
+                "source_lang": raw_lang,
+                "source_code": lang_code,
+                "source_lang_name": _LANG_CHINESE_NAMES.get(lang_code, raw_lang),
+                "lang_name": _LANG_CHINESE_NAMES.get(lang_code, raw_lang),
+                "lang_suffix": self.subtitle_lang_suffix(raw_lang, mode),
+                "suffix": self.subtitle_lang_suffix(raw_lang, mode),
+                "lang_label": self.emby_lang_label(raw_lang, mode),
+                "output_mode": mode,
+                "output_mode_name": "纯中文字幕" if mode == "chinese_only" else "双语字幕",
+                "subtitle_mode": mode,
+                "variant": self._normalize_text(variant) or "ai",
+                "resolved_source": self._normalize_text(resolved_source),
+                "ext": ".srt",
+            }
+        )
+        context["media"] = dict(context)
+        return context
 
     @staticmethod
     def backup_existing_file(path: str, suffix: str = ".mp-ai-bk") -> str:

@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .api_diagnostics import safe_api_url, sanitize_api_error
 from .openai_translate import OpenAi
+from .prompt_builder import filter_call_kwargs
 
 
 DEFAULT_API_URL = "https://api.siliconflow.cn"
@@ -242,15 +243,16 @@ class OpenAiEndpointPool:
         self._logger.error("[AutoSubv3] 所有 AI API 端点均失败：%s", message)
         return message
 
-    def translate_to_zh(self, text: str, context: str = None, max_retries: int = 3):
+    def translate_to_zh(self, text: str, context: str = None, max_retries: int = 3, **prompt_kwargs):
         failures: List[str] = []
         for endpoint in self._ordered_endpoints():
             client = self._clients.get(endpoint["id"])
             if not client:
                 failures.append(f"{endpoint['name']}：{self._client_errors[endpoint['id']]}")
                 continue
+            client_kwargs = {"max_retries": max_retries, **filter_call_kwargs(client.translate_to_zh, prompt_kwargs)}
             try:
-                success, result = client.translate_to_zh(text, context, max_retries=max_retries)
+                success, result = client.translate_to_zh(text, context, **client_kwargs)
             except Exception as exc:
                 success, result = False, exc
             if success:
@@ -261,15 +263,16 @@ class OpenAiEndpointPool:
             self._record_failure(endpoint, error)
         return False, self._all_failed(failures)
 
-    def translate_batch_to_zh(self, texts: List[str], max_retries: int = 3):
+    def translate_batch_to_zh(self, texts: List[str], max_retries: int = 3, **prompt_kwargs):
         failures: List[str] = []
         for endpoint in self._ordered_endpoints():
             client = self._clients.get(endpoint["id"])
             if not client:
                 failures.append(f"{endpoint['name']}：{self._client_errors[endpoint['id']]}")
                 continue
+            client_kwargs = {"max_retries": max_retries, **filter_call_kwargs(client.translate_batch_to_zh, prompt_kwargs)}
             try:
-                success, result = client.translate_batch_to_zh(texts, max_retries=max_retries)
+                success, result = client.translate_batch_to_zh(texts, **client_kwargs)
             except Exception as exc:
                 success, result = False, [None] * len(texts)
                 client_error = exc

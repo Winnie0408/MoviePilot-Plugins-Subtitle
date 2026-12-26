@@ -480,6 +480,7 @@ class TaskService:
         output_variant: str = "",
         reuse_output_path: str = "",
         reuse_source_lang: str = "",
+        media_meta: Optional[Dict[str, Any]] = None,
     ):
         task_id = str(uuid4())
         normalized_policy = self._plugin._normalize_source_policy(source_policy)
@@ -501,7 +502,8 @@ class TaskService:
             output_variant=self._plugin._normalize_text(output_variant),
             reuse_output_path=self._plugin._normalize_text(reuse_output_path),
             reuse_source_lang=self._plugin._normalize_text(reuse_source_lang),
-            add_time=datetime.now()
+            add_time=datetime.now(),
+            media_meta=dict(media_meta) if isinstance(media_meta, dict) else {},
         )
         if source_subtitle_path:
             try:

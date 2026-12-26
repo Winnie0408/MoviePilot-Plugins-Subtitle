@@ -12,6 +12,7 @@ from app.sdk.logging import logger
 from app.sdk.utilities import SystemUtils
 
 from .config_schema import normalize_generation_mode, normalize_overwrite_policy, normalize_source_policy, normalize_text, normalize_trigger
+from .media_context import build_media_context
 from .models import (
     GenerationMode,
     OverwritePolicy,
@@ -275,6 +276,7 @@ class AutoSubv3CompatMixin:
         output_variant: str = "",
         reuse_output_path: str = "",
         reuse_source_lang: str = "",
+        media_meta: Optional[Dict[str, Any]] = None,
     ):
         return self._get_task_service().add_task(
             video_file,
@@ -290,6 +292,7 @@ class AutoSubv3CompatMixin:
             output_variant=output_variant,
             reuse_output_path=reuse_output_path,
             reuse_source_lang=reuse_source_lang,
+            media_meta=media_meta,
         )
 
     def clear_tasks(self):
@@ -360,6 +363,8 @@ class AutoSubv3CompatMixin:
         overwrite_policy: str,
         inherited_variant: str = "",
         inherited_output_path: str = "",
+        video_file: str = "",
+        media_meta: Any = None,
     ) -> Tuple[str, str]:
         return self._get_subtitle_output().prepare_output_path(
             file_path,
@@ -369,7 +374,31 @@ class AutoSubv3CompatMixin:
             overwrite_policy,
             inherited_variant=inherited_variant,
             inherited_output_path=inherited_output_path,
+            video_file=video_file,
+            media_meta=media_meta,
         )
+
+    @staticmethod
+    def _cleanup_temp_source_subtitle(source_path: str, dest_path: str, resolved_source: Any) -> bool:
+        """翻译完成后按开关清理 ASR/内嵌提取产生的临时原语言字幕，绝不删除用户自备外挂字幕。"""
+        source_value = str(getattr(resolved_source, "value", resolved_source) or "")
+        if source_value not in (ResolvedSource.ASR.value, ResolvedSource.EMBEDDED.value):
+            return False
+        source = str(source_path or "").strip()
+        if not source or not os.path.isfile(source):
+            return False
+        try:
+            if dest_path and os.path.abspath(source) == os.path.abspath(dest_path):
+                return False
+        except Exception:
+            pass
+        try:
+            os.remove(source)
+        except OSError as exc:
+            logger.warning("[AutoSubv3] 删除临时原语言字幕失败：%s (%s)", source, exc)
+            return False
+        logger.info("[AutoSubv3] 已删除临时原语言字幕：%s", source)
+        return True
 
     @staticmethod
     def _backup_existing_file(path: str, suffix: str = ".mp-ai-bk") -> str:
@@ -656,15 +685,20 @@ class AutoSubv3CompatMixin:
         return self._get_translation_service().enforce_translation_quality()
 
     def _AutoSubv3__translate_zh_subtitle(self, source_lang: str, source_subtitle: str, dest_subtitle: str,
-                                  output_mode: str = None):
+                                  output_mode: str = None, video_file: str = None):
         """
         翻译字幕为中文
         :param source_lang: 源语言
         :param source_subtitle: 源字幕文件路径
         :param dest_subtitle: 目标字幕文件路径
         :param output_mode: 输出模式，'bilingual'=双语（翻译+原文），'chinese_only'=纯中文
+        :param video_file: 当前翻译对应的视频文件路径（用于构建提示词模板中的视频信息变量）
         """
         self._stats = TranslationService.initial_stats()
+        current_task = getattr(self, "_current_processing_task", None)
+        target_video = video_file or (getattr(current_task, "video_file", "") if current_task else "")
+        media_meta = getattr(current_task, "media_meta", None) if current_task else None
+        prompt_context = build_media_context(target_video, media_meta)
         return self._get_translation_service().translate_zh_subtitle(
             source_lang,
             source_subtitle,
@@ -672,6 +706,7 @@ class AutoSubv3CompatMixin:
             output_mode,
             translate_parallel=self._AutoSubv3__translate_parallel,
             process_single=self._AutoSubv3__process_single,
+            prompt_context=prompt_context,
         )
 
     def _AutoSubv3__translate_parallel(self, valid_subs: list):

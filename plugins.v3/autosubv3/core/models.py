@@ -1,6 +1,7 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
+from typing import Any, Dict
 
 
 class UserInterruptException(Exception):
@@ -88,3 +89,5 @@ class TaskItem:
     complete_time: datetime = None
     error_message: str = ""
     cancel_requested: bool = False
+    # 入库事件（TransferComplete）携带的媒体元数据快照，用于提示词模板变量
+    media_meta: Dict[str, Any] = field(default_factory=dict)

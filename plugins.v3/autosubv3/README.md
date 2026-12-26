@@ -47,6 +47,120 @@ MoviePilot V3 专用插件，用于从视频音轨、内嵌字幕或外挂字幕
 - 前后端统一将模型值归一化为纯字符串，已保存成对象的旧配置会在插件加载时自动修复。
 - 保留 v3.5.58 的多 API 端点、主线路切换、模型拉取/测试、自动故障切换与具体失败诊断能力。
 
+## v4.2.0 更新
+
+- 新增**自定义翻译字幕文件名**（Jinja2 模板）：支持 Emby 友好的 `{ stem }.Chinese.srt`、`{ stem }.ChineseEnglish.srt`、`{ stem }.Chinese (AI).srt` 等命名，留空沿用旧默认命名；模板出错自动回退默认命名。
+- 新增**保留临时原语言字幕**开关（默认开启）：关闭后翻译成功会自动删除 ASR/内嵌提取生成的原语言字幕（如 `xxx.en.srt`），用户自备外挂字幕不受影响。
+- 详细模板变量、Emby 命名示例与行为说明见下方「自定义翻译字幕命名与临时原语言字幕」。
+
+## v4.1.0 更新
+
+- 新增自定义翻译提示词：设置页新增「提示词」标签页，可填写系统提示词与用户提示词，支持 Jinja2 模板语法，根据当前视频的片名、年份、季集、简介、评分、分辨率、编码、字幕语言等信息动态渲染发给 AI 的内容。
+- 留空保持原有默认提示词不变；模板出错、为空或不安全运算会自动回退内置默认并记录日志；批量模式与自定义提示词自动兼容。
+- 入库事件任务会保存媒体元数据快照，后续翻译阶段直接用于模板渲染；其他来源任务按文件名解析兜底。
+- 详细变量表与示例见下方「自定义翻译提示词（Jinja2 模板）」。
+
+## 自定义翻译提示词（Jinja2 模板）
+
+在插件设置页的 **提示词** 标签（原生表单同样可见）中，可自定义发给 AI 的提示词，语法与 MoviePilot「自定义重命名」相同，使用 Jinja2 模板：
+
+- **自定义系统提示词**（`ai_prompt_system`）：替换发给 AI 的 system 消息。留空时使用内置默认（单条翻译规则 / 批量翻译引擎）。
+- **自定义用户提示词**（`ai_prompt_user`）：替换发给 AI 的 user 消息。留空时使用内置默认（单条为上下文 + 待译文本；批量包含角色规则与 JSON 输出约定）。
+
+两者均留空时，行为与旧版逐字一致；只填其中一个时，另一个仍使用内置默认。
+
+### 动态变量
+
+模板可直接使用当前翻译任务对应的视频信息和请求信息，未获取到的字段为空字符串，可配合 `{% if 变量 %}` 使用：
+
+| 类别 | 变量 |
+|------|------|
+| 标题与识别信息 | `title`、`en_title`、`original_title`、`name`、`year`、`title_year`、`type`（电影/电视剧）、`media_type`（movie/tv）、`category` |
+| 季集与编号 | `season`、`episode`、`season_fmt`（如 S01）、`episode_fmt`（如 E02）、`season_episode`（如 S01E02）、`tmdb_id`/`tmdbid`、`imdb_id`/`imdbid`、`tvdb_id`、`douban_id`/`doubanid`、`part`、`variant` |
+| 内容介绍与人员 | `overview`、`tagline`、`genres`、`actors`、`directors`、`names`、`vote_average`、`original_language`、`release_date`、`runtime`、`status` |
+| 视频文件信息 | `resolution`/`resource_pix`/`videoFormat`、`source`/`resource_type`/`resourceType`、`video_codec`/`video_encode`/`videoCodec`、`audio_codec`/`audio_encode`/`audioCodec`、`video_bit`/`videoBit`、`release_group`/`resource_team`/`releaseGroup`、`edition`、`web_source`/`webSource` |
+| 文件路径 | `file_name`、`file_stem`、`file_ext`/`fileExt`、`file_path`、`directory`、`folder_name` |
+| 字幕与请求 | `mode`（`single` 单条 / `batch` 批量）、`source_lang`、`source_lang_name`（如 英语、日语）、`output_mode`、`output_mode_name`、`target_language`（简体中文）、`subtitle_file`、`subtitle_path` |
+| 待译内容 | 单条：`text`（已清洗的待译文本）、`context`（上文）；批量：`items`（`[{"id":1,"text":"..."}]`）、`items_json`、`batch_size`/`count`、`text`（按行拼接） |
+
+元数据来源：入库事件（TransferComplete）触发的任务优先使用事件中的媒体信息（片名、简介、类型、TMDB ID、季集、分辨率等）；其他来源（手动添加、字幕匹配联动等）使用文件名解析兜底。所有字段同时可通过 `media.title`、`media.en_title` 等方式访问。
+
+### 批量模式注意事项
+
+- 仅自定义了**系统提示词**时，批量模式的默认用户提示词会自动切换为「仅提供待译数据 JSON + 输出格式要求」，不会把旧版角色规则拼进自定义风格里。
+- 若同时自定义了**用户提示词**，则单条与批量都会完全使用你的模板，请自行用 `{% if mode == 'batch' %}` 区分两种模式，并在批量时要求模型只输出 JSON 数组（格式 `[{"id":1,"zh":"译文"}]`），否则批量解析失败会回退为逐条翻译。
+- 如果批量模式下模型受批量提示词影响在单条兜底时返回了 JSON 数组/对象，插件会自动提取其中的 `zh` 译文。
+- 模板语法错误、渲染异常、渲染为空或使用 `*`/`**` 运算时，会记录错误日志并自动回退到对应部分的内置默认提示词；支持 `to_json` 过滤器。
+
+### 示例
+
+系统提示词：
+
+```jinja2
+你是专业影视字幕翻译，译文要自然、口语化、简洁。
+当前作品：《{{ title }}》{% if year %}（{{ year }}）{% endif %}{% if season_episode %} {{ season_episode }}{% endif %}
+{% if genres %}类型：{{ genres }}{% endif %}
+{% if overview %}剧情简介：{{ overview }}{% endif %}
+```
+
+用户提示词（同时兼容单条与批量）：
+
+```jinja2
+{% if mode == 'batch' %}请翻译以下字幕 JSON：
+{{ items_json }}
+
+只输出 JSON 数组，格式：[{"id":1,"zh":"译文"}]{% else %}{% if context %}翻译上下文：
+{{ context }}
+
+{% endif %}需要翻译的内容：
+{{ text }}{% endif %}
+```
+
+## 自定义翻译字幕命名与临时原语言字幕
+
+### 自定义翻译字幕文件名（Jinja2）
+
+设置页「Whisper 与输出」区域新增 **自定义翻译字幕文件名**（配置键 `subtitle_naming_template`）。模板渲染结果就是视频所在目录内最终翻译字幕的文件名；留空时完全沿用旧版命名（`视频文件名.chi&eng.ai.srt`、`视频文件名.chi.ai.srt` 等，取决于输出模式与源语言）。
+
+- 不写 `.srt` 扩展名时会自动补全。
+- 模板中不能包含目录分隔符；`/ \ : * ? " < > |` 等非法字符会被替换为 `_`。
+- 模板语法错误、渲染异常、结果为空或不是有效文件名时，会记录错误日志并自动回退默认命名。
+- 兼容旧的覆盖策略与“新变体”策略：`variant` 仍为 `ai` / `aiasr` / `aiembedded` / `aimatch` / `ailocal`。
+
+#### Emby 命名示例
+
+Emby 对 `语言名` 或 `语言名 (备注)` 形式的字幕后缀显示更直观（参考 [ChineseSubFinder#13](https://github.com/ChineseSubFinder/ChineseSubFinder/issues/13)），例如：
+
+| 模板 | 生成文件名示例 | 说明 |
+|------|------|------|
+| `{{ stem }}.Chinese.srt` | `Harry Potter.S01E01.Chinese.srt` | 纯中文字幕，Emby 显示「Chinese」 |
+| `{{ stem }}.ChineseEnglish.srt` | `Harry Potter.S01E01.ChineseEnglish.srt` | 中英双语，Emby 显示「ChineseEnglish」 |
+| `{{ stem }}.Chinese (AI).srt` | `Harry Potter.S01E01.Chinese (AI).srt` | 带备注，Emby 显示「Chinese (AI)」 |
+| `{{ stem }}.Chinese ({{ variant }}).srt` | `Harry Potter.S01E01.Chinese (aiasr).srt` | 按来源区分备注 |
+| `{{ stem }}.{{ lang_label }}.srt` | `...ChineseEnglish.srt` / `...Chinese.srt` | 按输出模式与源语言自动生成 Chinese / ChineseEnglish / ChineseJapanese / ChineseKorean |
+| `{{ title }}{% if year %} ({{ year }}){% endif %}.{{ lang_label }}.srt` | `请回答1988 (2015).ChineseEnglish.srt` | 按媒体库片名+年份命名 |
+
+#### 可用变量
+
+| 变量 | 说明 |
+|------|------|
+| `stem` / `video_stem` / `file_stem` | 视频文件名（不含扩展名），即原本字幕前缀 |
+| `lang_label` | Emby 语言标签：`Chinese`（纯中文）/ `ChineseEnglish` / `ChineseJapanese` / `ChineseKorean` 等 |
+| `lang_suffix` / `suffix` | 旧版语言后缀：`chi` 或 `chi&eng`、`chi&jp` 等 |
+| `source_lang` / `lang` / `source_code` / `source_lang_name` | 字幕源语言代码（`en`/`ja`…）、规范代码（`eng`/`jp`…）、中文名（英语/日语…） |
+| `output_mode` / `output_mode_name` | `bilingual` / `chinese_only`，以及「双语字幕」/「纯中文字幕」 |
+| `variant` / `resolved_source` | 变体 `ai`/`aiasr`/`aiembedded`/`aimatch`/`ailocal`；来源 `asr`/`embedded`/`matched_external`/`local_external` |
+| `ext` | 固定为 `.srt` |
+| `title`、`en_title`、`year`、`season_episode`、`resolution`、`tmdbid` 等 | 与提示词模板相同的视频信息变量（入库事件元数据优先，文件名解析兜底），也可用 `media.title` 访问 |
+
+### 保留临时原语言字幕
+
+配置键 `keep_temp_subtitle`（设置页 **保留临时原语言字幕** 开关），默认开启以保持旧版行为：
+
+- **开启**：翻译完成后保留 ASR 识别或内嵌字幕提取生成的原语言字幕（如 `视频名.en.srt`）。
+- **关闭**：翻译成功后自动删除本次由 ASR / 内嵌字幕提取生成的临时原语言字幕文件，只保留翻译后的中文字幕。
+- 只删除本次自动生成的临时字幕；用户自备的本地外挂字幕、字幕匹配联动传入的在线字幕不会被删除；翻译失败时也不会删除临时字幕，便于重试或排查。
+
 ## 功能特性
 
 - 支持 OpenAI API 及兼容接口（硅基流动、DeepSeek 等）

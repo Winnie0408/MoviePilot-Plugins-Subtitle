@@ -1,4 +1,4 @@
-﻿import os
+import os
 import tempfile
 from datetime import datetime
 from typing import Tuple, Dict, Any, List, Optional
@@ -12,6 +12,7 @@ from app.plugins import _PluginBase
 from .core.compat_methods import AutoSubv3CompatMixin
 from .core.config_schema import build_config_form
 from .core.legacy_views import build_legacy_page
+from .core.media_context import extract_transfer_media_meta
 from .core.models import (
     GenerationMode,
     OverwritePolicy,
@@ -40,6 +41,7 @@ from .translate.openai_endpoints import (
     configured_openai_endpoints,
     normalize_openai_endpoints,
 )
+from .translate.prompt_builder import PromptBuilder, validate_prompt_template
 
 try:
     from app.core.plugin import PluginManager
@@ -57,7 +59,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
     # 主题色
     plugin_color = "#2C4F7E"
     # 插件版本
-    plugin_version = "3.5.64"
+    plugin_version = "3.7.0"
     # 插件作者
     plugin_author = "ifsherlock"
     # 作者主页
@@ -86,6 +88,11 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
     _path_list = None
     _file_size = None
     _translate_zh = None
+    _ai_prompt_system = None
+    _ai_prompt_user = None
+    _subtitle_naming_template = ""
+    _keep_temp_subtitle = True
+    _prompt_builder = None
     _openai = None
     _openai_endpoints = None
     _openai_active_endpoint = None
@@ -157,6 +164,17 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
         self._max_segment_duration = float(config.get('max_segment_duration')) if config.get('max_segment_duration') else 8.0
         self._max_segment_chars = int(config.get('max_segment_chars')) if config.get('max_segment_chars') else 50
         self._translate_zh = config.get('translate_zh', False)
+        self._ai_prompt_system = config.get('ai_prompt_system', '') or ''
+        self._ai_prompt_user = config.get('ai_prompt_user', '') or ''
+        self._subtitle_naming_template = config.get('subtitle_naming_template', '') or ''
+        self._keep_temp_subtitle = config.get('keep_temp_subtitle', True) is not False
+        if str(self._subtitle_naming_template).strip():
+            naming_error = validate_prompt_template(self._subtitle_naming_template)
+            if naming_error:
+                logger.error("[AutoSubv3] 自定义字幕命名模板语法错误，将回退默认命名：%s", naming_error)
+        for prompt_label, prompt_error in zip(("系统提示词", "用户提示词"), self._get_prompt_builder().validate_templates()):
+            if prompt_error:
+                logger.error("[AutoSubv3] 自定义%s模板语法错误，翻译时将回退内置默认提示词：%s", prompt_label, prompt_error)
         self._openai_endpoints, self._openai_active_endpoint, self._openai_fallback_enabled = normalize_openai_endpoints(config)
         if apply_openai_endpoint_compatibility_fields(
             config,
@@ -265,6 +283,8 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 lambda: bool(self._translate_zh),
                 lambda: self._translate_preference,
                 Ffmpeg,
+                get_naming_template=lambda: getattr(self, "_subtitle_naming_template", "") or "",
+                logger=logger,
             )
         return self._subtitle_output
 
@@ -286,6 +306,15 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
             )
         return self._asr_service
 
+    def _get_prompt_builder(self) -> PromptBuilder:
+        if not self._prompt_builder:
+            self._prompt_builder = PromptBuilder(
+                system_template_getter=lambda: getattr(self, "_ai_prompt_system", "") or "",
+                user_template_getter=lambda: getattr(self, "_ai_prompt_user", "") or "",
+                logger=logger,
+            )
+        return self._prompt_builder
+
     def _get_translation_service(self) -> TranslationService:
         if not self._translation_service:
             self._translation_service = TranslationService(
@@ -306,6 +335,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 lambda: self._context_window,
                 lambda: self._max_retries,
                 lambda: self._max_translation_failure_rate,
+                prompt_builder=self._get_prompt_builder(),
             )
         return self._translation_service
 
@@ -333,9 +363,15 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
             return
         if self._generation_mode == GenerationMode.FALLBACK.value or self._subtitlemanualupload_auto_transfer_enabled():
             return
+        media_meta = extract_transfer_media_meta(event)
         for file_path in transfer_video_paths(event, settings.RMT_MEDIAEXT, self._monitor_paths):
             with self._lock:
-                self.add_task(file_path, TaskSource.EVENT, trigger=TriggerType.EVENT.value)
+                self.add_task(
+                    file_path,
+                    TaskSource.EVENT,
+                    trigger=TriggerType.EVENT.value,
+                    media_meta=media_meta,
+                )
 
     @staticmethod
     def _subtitlemanualupload_auto_transfer_enabled() -> bool:

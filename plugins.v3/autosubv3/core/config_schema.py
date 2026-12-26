@@ -191,6 +191,40 @@ def build_config_form() -> Tuple[List[dict], Dict[str, Any]]:
                     "content": [
                         {
                             "component": "VCol",
+                            "props": {"cols": 12, "md": 8},
+                            "content": [
+                                {
+                                    "component": "VTextField",
+                                    "props": {
+                                        "model": "subtitle_naming_template",
+                                        "label": "自定义翻译字幕文件名（Jinja2，留空使用默认）",
+                                        "placeholder": "Emby 示例：{{ stem }}.Chinese (AI).srt 或 {{ stem }}.ChineseEnglish.srt",
+                                        "hint": "可用变量：stem / lang_label / lang_suffix / source_lang / output_mode / variant / title / year 等，详见插件 README",
+                                    },
+                                }
+                            ],
+                        },
+                        {
+                            "component": "VCol",
+                            "props": {"cols": 12, "md": 4},
+                            "content": [
+                                {
+                                    "component": "VSwitch",
+                                    "props": {
+                                        "model": "keep_temp_subtitle",
+                                        "label": "保留临时原语言字幕",
+                                        "hint": "关闭后翻译完成会删除自动生成的原文字幕，用户自备外挂字幕不受影响",
+                                    },
+                                }
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "component": "VRow",
+                    "content": [
+                        {
+                            "component": "VCol",
                             "props": {"cols": 12, "md": 4},
                             "content": [{"component": "VTextField", "props": {"model": "max_segment_duration", "label": "每段字幕最大时长（秒）", "placeholder": "8"}}],
                         },
@@ -319,6 +353,41 @@ def build_config_form() -> Tuple[List[dict], Dict[str, Any]]:
                         },
                     ],
                 },
+                {
+                    "component": "VRow",
+                    "content": [
+                        {
+                            "component": "VCol",
+                            "props": {"cols": 12},
+                            "content": [
+                                {
+                                    "component": "VTextarea",
+                                    "props": {
+                                        "model": "ai_prompt_system",
+                                        "label": "自定义系统提示词（Jinja2，留空使用内置默认）",
+                                        "rows": 5,
+                                        "placeholder": "例如：你是一位专业的影视字幕翻译，正在翻译《{{ title }}》{% if year %}（{{ year }}）{% endif %}……",
+                                    },
+                                }
+                            ],
+                        },
+                        {
+                            "component": "VCol",
+                            "props": {"cols": 12},
+                            "content": [
+                                {
+                                    "component": "VTextarea",
+                                    "props": {
+                                        "model": "ai_prompt_user",
+                                        "label": "自定义用户提示词（Jinja2，可选；留空自动附带待译字幕内容）",
+                                        "rows": 4,
+                                        "placeholder": "单条可用 {{ text }} / {{ context }}；批量可用 {{ items_json }} / {{ items }}",
+                                    },
+                                }
+                            ],
+                        },
+                    ],
+                },
             ],
         }
     ]
@@ -357,6 +426,10 @@ def build_config_form() -> Tuple[List[dict], Dict[str, Any]]:
         "enable_batch": True,
         "batch_size": 20,
         "parallel_workers": 10,
+        "ai_prompt_system": "",
+        "ai_prompt_user": "",
+        "subtitle_naming_template": "",
+        "keep_temp_subtitle": True,
     }
     return form, defaults
 

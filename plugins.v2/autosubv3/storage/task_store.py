@@ -46,6 +46,8 @@ class TaskStore:
                     if task_dict.get("complete_time") else None,
                     error_message=task_dict.get("error_message", ""),
                     cancel_requested=bool(task_dict.get("cancel_requested", False)),
+                    media_meta=dict(task_dict.get("media_meta") or {})
+                    if isinstance(task_dict.get("media_meta"), dict) else {},
                 )
                 tasks[task_id] = task
             except Exception as exc:
@@ -77,6 +79,7 @@ class TaskStore:
             "complete_time": task.complete_time.isoformat() if task.complete_time else None,
             "error_message": task.error_message or "",
             "cancel_requested": bool(task.cancel_requested),
+            "media_meta": dict(getattr(task, "media_meta", None) or {}),
         }
 
     def save_tasks(self, tasks: Dict[str, TaskItem]):

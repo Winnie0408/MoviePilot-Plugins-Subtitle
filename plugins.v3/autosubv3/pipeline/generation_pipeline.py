@@ -133,6 +133,12 @@ class GenerationPipeline:
                     overwrite_policy,
                     inherited_variant=output_variant,
                     inherited_output_path=reuse_output_path,
+                    video_file=video_file,
+                    media_meta=(
+                        getattr(plugin._current_processing_task, "media_meta", None)
+                        if plugin._current_processing_task
+                        else None
+                    ),
                 )
                 normalized_overwrite = plugin._normalize_overwrite_policy(overwrite_policy)
                 if os.path.exists(translated_subtitle):
@@ -150,6 +156,7 @@ class GenerationPipeline:
                     gen_sub_path,
                     translated_subtitle,
                     output_mode=plugin._subtitle_output_mode,
+                    video_file=video_file,
                 )
                 plugin._raise_if_task_cancelled()
                 self._logger.info(f"翻译字幕完成：{os.path.basename(translated_subtitle)}")
@@ -157,6 +164,8 @@ class GenerationPipeline:
                     plugin._current_processing_task.output_path = translated_subtitle
                     plugin._current_processing_task.output_variant = output_variant
                 translated_to_zh = True
+                if not bool(getattr(plugin, "_keep_temp_subtitle", True)):
+                    plugin._cleanup_temp_source_subtitle(gen_sub_path, translated_subtitle, resolved_source)
 
             end_time = time.time()
             message = f" 媒体: {file_name}\n 处理完成\n 字幕原始语言: {lang}\n "

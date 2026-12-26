@@ -9,6 +9,13 @@ import httpx
 from cacheout import Cache
 
 from .api_diagnostics import safe_api_url, sanitize_api_error
+from .prompt_builder import (
+    BATCH_OUTPUT_EXAMPLE,
+    DEFAULT_BATCH_RULES,
+    DEFAULT_BATCH_SYSTEM_PROMPT,
+    DEFAULT_SINGLE_SYSTEM_PROMPT,
+    clean_subtitle_text,
+)
 
 OpenAISessionCache = Cache(maxsize=100, ttl=3600, timer=time.time, default=None)
 
@@ -105,16 +112,7 @@ class OpenAi:
 
     @staticmethod
     def _clean_text(text: str) -> str:
-        text = text or ""
-        text = re.sub(r'\d{2}:\d{2}:\d{2},\d{3}\s*-->\s*\d{2}:\d{2}:\d{2},\d{3}', '', text)
-        text = re.sub(r'^\s*\d+\s*$', '', text, flags=re.MULTILINE)
-        text = re.sub(r'^\s*\d+\s*\n', '', text)
-        text = re.sub(r'([\u4e00-\u9fff])\s+([\u4e00-\u9fff])', r'\1\2', text)
-        text = re.sub(r'([\u4e00-\u9fff])\s+([a-zA-Z0-9])', r'\1\2', text)
-        text = re.sub(r'([a-zA-Z0-9])\s+([\u4e00-\u9fff])', r'\1\2', text)
-        text = re.sub(r'\s+\n', '\n', text)
-        lines = [line.strip() for line in text.split('\n')]
-        return '\n'.join(line for line in lines if line)
+        return clean_subtitle_text(text)
 
     @staticmethod
     def _clean_ai_response(text: str) -> str:
@@ -142,19 +140,24 @@ class OpenAi:
                 return False
         return True
 
-    def translate_to_zh(self, text: str, context: str = None, max_retries: int = 3):
-        """单条翻译：走 3.5.10 prompt 思路"""
+    def translate_to_zh(self, text: str, context: str = None, max_retries: int = 3,
+                        system_prompt: str = None, user_prompt: str = None):
+        """单条翻译。
+
+        未传入 system_prompt / user_prompt 时沿用内置 3.5.10 prompt；
+        传入时由 TranslationService 根据自定义 Jinja2 模板渲染后的结果直接使用。
+        """
         text = self._clean_text(text)
         context = self._clean_text(context) if context else None
 
-        system_prompt = """您是一位专业字幕翻译专家，请严格遵循以下规则：
-1. 将原文精准翻译为简体中文，保持原文本意
-2. 使用自然的口语化表达，符合中文观影习惯
-3. 结合上下文语境，人物称谓、专业术语、情感语气在上下文中保持连贯
-4. 按行翻译待译内容。翻译结果不要包括上下文。
-5. 输出内容必须仅包括译文。不要输出任何开场白，解释说明或总结
-6. 遇到英文脏话时请翻译成自然中文口语，不要保留英文单词"""
-        user_prompt = f"翻译上下文：\n{context}\n\n需要翻译的内容：\n{text}" if context else f"请翻译：\n{text}"
+        if not (system_prompt and str(system_prompt).strip()):
+            system_prompt = DEFAULT_SINGLE_SYSTEM_PROMPT
+        else:
+            system_prompt = str(system_prompt)
+        if user_prompt is not None and str(user_prompt).strip():
+            user_prompt = str(user_prompt)
+        else:
+            user_prompt = f"翻译上下文：\n{context}\n\n需要翻译的内容：\n{text}" if context else f"请翻译：\n{text}"
 
         last_error = ""
         for attempt in range(max_retries + 1):
@@ -197,8 +200,13 @@ class OpenAi:
                     )
                     return False, f"{last_error}"
 
-    def translate_batch_to_zh(self, texts: List[str], max_retries: int = 3) -> Tuple[bool, List[Optional[str]]]:
-        """批量翻译：JSON结构化输出，按id校验，尽量避免串行"""
+    def translate_batch_to_zh(self, texts: List[str], max_retries: int = 3,
+                              system_prompt: str = None, user_prompt: str = None) -> Tuple[bool, List[Optional[str]]]:
+        """批量翻译：JSON结构化输出，按id校验，尽量避免串行
+
+        input_batch 始终由 texts 构建用于数量和 id 校验；
+        system_prompt / user_prompt 可由调用方根据自定义模板渲染后传入。
+        """
         input_batch = []
         for idx, text in enumerate(texts, 1):
             input_batch.append({
@@ -206,26 +214,19 @@ class OpenAi:
                 "text": self._clean_text(text)
             })
 
-        prompt = f"""
-你是专业字幕翻译器。
-
-规则：
-1. 不得改变 id
-2. 不得合并字幕
-3. 不得新增字幕
-4. 只翻译 text
-5. 输出 JSON 数组
-6. 输出数量必须与输入一致
-7. 口语化，符合中文观影习惯
-
-输入：
-{json.dumps(input_batch, ensure_ascii=False)}
-
-输出示例：
-[
-  {{"id":1,"zh":"你好世界"}}
-]
-""".strip()
+        if user_prompt is not None and str(user_prompt).strip():
+            prompt = str(user_prompt)
+        else:
+            prompt = (
+                f"{DEFAULT_BATCH_RULES}\n\n"
+                f"输入：\n{json.dumps(input_batch, ensure_ascii=False)}\n\n"
+                f"输出示例：\n{BATCH_OUTPUT_EXAMPLE}"
+            )
+        system_hint = (
+            str(system_prompt)
+            if system_prompt is not None and str(system_prompt).strip()
+            else DEFAULT_BATCH_SYSTEM_PROMPT
+        )
 
         last_error = ""
         for attempt in range(max_retries + 1):
@@ -234,7 +235,7 @@ class OpenAi:
                     message=prompt,
                     temperature=0,
                     top_p=1,
-                    system_hint="你是专业字幕翻译引擎"
+                    system_hint=system_hint
                 )
                 raw_text = completion.choices[0].message.content.strip()
                 usage_info = getattr(completion, 'usage', None)
