@@ -157,7 +157,7 @@
         "name": "AI字幕生成(联动版)",
         "description": "自动生成字幕并翻译成中文，支持 faster-whisper 识别、字幕提取和大模型并发翻译，可联动字幕匹配功能。",
         "labels": "字幕,AI,翻译",
-        "version": "3.7.0",
+        "version": "3.8.0",
         "icon": "https://raw.githubusercontent.com/ifsherlock/MoviePilot-Plugins/main/icons/autosubtitles.jpeg",
         "author": "ifsherlock",
         "author_url": "https://github.com/ifsherlock",
@@ -166,6 +166,7 @@
         "v2": true,
         "v3": false,
         "history": {
+            "v3.8.0": "支持从媒体同级 NFO（Emby/Jellyfin/Kodi 刮削生成）及父目录 tvshow.nfo 读取年份、简介、题材、评分、演员、导演、单集标题等元数据，补齐提示词与字幕命名变量（新增 episode_title）；修复关闭“保留临时原语言字幕”后临时原语言字幕未被删除的问题，兼容字符串开关值并记录插件生成的临时字幕，避免其被当作外挂字幕跳过清理。",
             "v3.7.0": "新增翻译字幕自定义命名（Jinja2 模板，支持 Emby 友好的 Chinese / ChineseEnglish / Chinese (备注) 等命名）与“保留临时原语言字幕”开关；命名模板留空沿用原默认命名。",
             "v3.6.0": "新增自定义翻译提示词：支持为 AI 字幕翻译设置系统提示词和用户提示词（Jinja2 模板），可引用片名、年份、季集、简介、分辨率等视频信息动态渲染；留空保持原有默认提示词，模板出错自动回退默认。",
             "v3.5.64": "独立入库事件遵守监控目录，避免误处理其他媒体库。留空时入库事件不限目录，手动和字幕大师联动任务不受影响。",

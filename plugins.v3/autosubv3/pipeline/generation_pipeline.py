@@ -100,6 +100,10 @@ class GenerationPipeline:
                         lang,
                         reuse_output_path or "-",
                     )
+            if resolved_source in (ResolvedSource.ASR.value, ResolvedSource.EMBEDDED.value):
+                remember_temp = getattr(plugin, "_remember_temp_source_subtitle", None)
+                if callable(remember_temp):
+                    remember_temp(gen_sub_path)
             plugin._raise_if_task_cancelled()
             if not ret:
                 if plugin.is_video_skipped(video_file):
@@ -165,7 +169,7 @@ class GenerationPipeline:
                     plugin._current_processing_task.output_variant = output_variant
                 translated_to_zh = True
                 if not bool(getattr(plugin, "_keep_temp_subtitle", True)):
-                    plugin._cleanup_temp_source_subtitle(gen_sub_path, translated_subtitle, resolved_source)
+                    plugin._cleanup_temp_source_subtitle(gen_sub_path, translated_subtitle, resolved_source, video_file=video_file)
 
             end_time = time.time()
             message = f" 媒体: {file_name}\n 处理完成\n 字幕原始语言: {lang}\n "

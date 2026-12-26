@@ -378,17 +378,129 @@ class AutoSubv3CompatMixin:
             media_meta=media_meta,
         )
 
+    def _load_temp_source_subtitles(self) -> List[str]:
+        try:
+            raw = self.get_data("temp_source_subtitles")
+        except Exception:
+            raw = None
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, (list, tuple, set)):
+            return []
+        return [str(item).strip() for item in raw if str(item or "").strip()]
+
+    def _save_temp_source_subtitles(self, paths: List[str]) -> None:
+        unique = list(dict.fromkeys(str(item) for item in paths if str(item or "").strip()))
+        try:
+            self.save_data("temp_source_subtitles", unique[-200:])
+        except Exception as exc:
+            logger.debug("[AutoSubv3] 保存临时字幕记录失败：%s", exc)
+
+    def _remember_temp_source_subtitle(self, source_path: str) -> None:
+        """记录插件生成的临时原语言字幕，便于后续运行即使它被当作外挂字幕也能按开关清理。"""
+        source = str(source_path or "").strip()
+        if not source or not os.path.isfile(source):
+            return
+        try:
+            normalized = os.path.abspath(source)
+        except Exception:
+            normalized = source
+        paths = self._load_temp_source_subtitles()
+        if normalized not in paths:
+            paths.append(normalized)
+            self._save_temp_source_subtitles(paths)
+
+    def _forget_temp_source_subtitle(self, source_path: str) -> None:
+        source = str(source_path or "").strip()
+        if not source:
+            return
+        try:
+            normalized = os.path.abspath(source)
+        except Exception:
+            normalized = source
+        paths = self._load_temp_source_subtitles()
+        if normalized in paths:
+            self._save_temp_source_subtitles([item for item in paths if item != normalized])
+
     @staticmethod
-    def _cleanup_temp_source_subtitle(source_path: str, dest_path: str, resolved_source: Any) -> bool:
+    def _matches_plugin_temp_name(video_file: str, source_path: str) -> bool:
+        """是否与插件内嵌提取/ASR 生成的 `{视频名}.{语言代码}.srt` 命名完全一致。"""
+        video = str(video_file or "").strip()
+        source = str(source_path or "").strip()
+        if not video or not source:
+            return False
+        try:
+            video_dir = os.path.dirname(os.path.abspath(video))
+            video_stem = os.path.splitext(os.path.basename(video))[0]
+            expected_prefix = os.path.join(video_dir, video_stem)
+            pattern = re.escape(expected_prefix) + r"\.[A-Za-z]{2,3}(?:[-_][A-Za-z]{2,4})?\.srt$"
+            return bool(re.match(pattern, os.path.abspath(source), re.IGNORECASE))
+        except Exception:
+            return False
+
+    def _has_plugin_generated_source_history(self, video_file: str) -> bool:
+        try:
+            tasks = getattr(self, "_tasks", None)
+            if tasks is None:
+                tasks = self.load_tasks()
+        except Exception:
+            return False
+        try:
+            current_task = getattr(self, "_current_processing_task", None)
+            current_id = getattr(current_task, "task_id", "") or ""
+            video_abs = os.path.abspath(str(video_file))
+        except Exception:
+            return False
+        if isinstance(tasks, dict):
+            task_iter = list(tasks.values())
+        elif isinstance(tasks, (list, tuple, set)):
+            task_iter = list(tasks)
+        else:
+            task_iter = []
+        for task in task_iter:
+            task_id = getattr(task, "task_id", "") or ""
+            if task_id and task_id == current_id:
+                continue
+            task_video = str(getattr(task, "video_file", "") or "")
+            if not task_video:
+                continue
+            try:
+                if os.path.abspath(task_video) != video_abs:
+                    continue
+            except Exception:
+                continue
+            resolved = str(getattr(task, "resolved_source", "") or "")
+            if resolved in (ResolvedSource.ASR.value, ResolvedSource.EMBEDDED.value):
+                return True
+        return False
+
+    def _cleanup_temp_source_subtitle(
+        self,
+        source_path: str,
+        dest_path: str,
+        resolved_source: Any,
+        video_file: str = "",
+    ) -> bool:
         """翻译完成后按开关清理 ASR/内嵌提取产生的临时原语言字幕，绝不删除用户自备外挂字幕。"""
         source_value = str(getattr(resolved_source, "value", resolved_source) or "")
-        if source_value not in (ResolvedSource.ASR.value, ResolvedSource.EMBEDDED.value):
-            return False
         source = str(source_path or "").strip()
         if not source or not os.path.isfile(source):
             return False
         try:
-            if dest_path and os.path.abspath(source) == os.path.abspath(dest_path):
+            normalized = os.path.abspath(source)
+            known_temp = normalized in self._load_temp_source_subtitles()
+        except Exception:
+            normalized = source
+            known_temp = False
+        is_plugin_temp = source_value in (ResolvedSource.ASR.value, ResolvedSource.EMBEDDED.value) or known_temp
+        if not is_plugin_temp and source_value == ResolvedSource.LOCAL_EXTERNAL.value and video_file:
+            # 兼容旧版本/上次运行留下的临时字幕：仅当命名完全符合插件规则，且该视频曾由插件内嵌/ASR生成过源字幕
+            if self._matches_plugin_temp_name(video_file, source) and self._has_plugin_generated_source_history(video_file):
+                is_plugin_temp = True
+        if not is_plugin_temp:
+            return False
+        try:
+            if dest_path and normalized == os.path.abspath(dest_path):
                 return False
         except Exception:
             pass
@@ -397,6 +509,7 @@ class AutoSubv3CompatMixin:
         except OSError as exc:
             logger.warning("[AutoSubv3] 删除临时原语言字幕失败：%s (%s)", source, exc)
             return False
+        self._forget_temp_source_subtitle(source)
         logger.info("[AutoSubv3] 已删除临时原语言字幕：%s", source)
         return True
 

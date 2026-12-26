@@ -40,6 +40,13 @@ MoviePilot V2 插件，用于从视频音轨、内嵌字幕或外挂字幕中生
 - 前后端统一将模型值归一化为纯字符串，已保存成对象的旧配置会在插件加载时自动修复。
 - 保留 v3.5.58 的多 API 端点、主线路切换、模型拉取/测试、自动故障切换与具体失败诊断能力。
 
+## v3.8.0 更新
+
+- **NFO 元数据兜底**：没有入库事件元数据的任务（手动添加、字幕匹配联动、监控等），翻译时自动读取视频同级同名 `.nfo`（以及同目录 `movie.nfo`、父级目录 `tvshow.nfo`）中的年份、简介、题材、评分、演员、导演、单集标题、TMDB/IMDb/TVDB 编号等，提示词和字幕命名模板都能直接使用；同时新增 `episode_title` 单集标题变量（不会把单集标题误当作剧名）。
+- **修复「保留临时原语言字幕」开关**：兼容 `"false"`/`0` 等字符串开关值，并记录插件生成的临时原语言字幕；即使下次运行时它被识别为同目录外挂字幕，关闭开关后也能按规则清理，用户自备外挂字幕仍不会被误删。
+- 仍然无法从 NFO 获得媒体库分类 `category`：NFO 标准中没有该字段，`category` 仅在入库事件元数据中提供。
+- 详细说明见下方「自定义翻译提示词（Jinja2 模板）」与「自定义翻译字幕命名与临时原语言字幕」。
+
 ## v3.7.0 更新
 
 - 新增**自定义翻译字幕文件名**（Jinja2 模板）：支持 Emby 友好的 `{ stem }.Chinese.srt`、`{ stem }.ChineseEnglish.srt`、`{ stem }.Chinese (AI).srt` 等命名，留空沿用旧默认命名；模板出错自动回退默认命名。
@@ -68,15 +75,15 @@ MoviePilot V2 插件，用于从视频音轨、内嵌字幕或外挂字幕中生
 
 | 类别 | 变量 |
 |------|------|
-| 标题与识别信息 | `title`、`en_title`、`original_title`、`name`、`year`、`title_year`、`type`（电影/电视剧）、`media_type`（movie/tv）、`category` |
+| 标题与识别信息 | `title`、`en_title`、`original_title`、`name`、`year`、`title_year`、`type`（电影/电视剧）、`media_type`（movie/tv）、`category`（仅入库事件提供） |
 | 季集与编号 | `season`、`episode`、`season_fmt`（如 S01）、`episode_fmt`（如 E02）、`season_episode`（如 S01E02）、`tmdb_id`/`tmdbid`、`imdb_id`/`imdbid`、`tvdb_id`、`douban_id`/`doubanid`、`part`、`variant` |
-| 内容介绍与人员 | `overview`、`tagline`、`genres`、`actors`、`directors`、`names`、`vote_average`、`original_language`、`release_date`、`runtime`、`status` |
+| 内容介绍与人员 | `overview`、`episode_title`（单集/分集标题）、`tagline`、`genres`、`actors`、`directors`、`names`、`vote_average`、`original_language`、`release_date`、`runtime`、`status` |
 | 视频文件信息 | `resolution`/`resource_pix`/`videoFormat`、`source`/`resource_type`/`resourceType`、`video_codec`/`video_encode`/`videoCodec`、`audio_codec`/`audio_encode`/`audioCodec`、`video_bit`/`videoBit`、`release_group`/`resource_team`/`releaseGroup`、`edition`、`web_source`/`webSource` |
 | 文件路径 | `file_name`、`file_stem`、`file_ext`/`fileExt`、`file_path`、`directory`、`folder_name` |
 | 字幕与请求 | `mode`（`single` 单条 / `batch` 批量）、`source_lang`、`source_lang_name`（如 英语、日语）、`output_mode`、`output_mode_name`、`target_language`（简体中文）、`subtitle_file`、`subtitle_path` |
 | 待译内容 | 单条：`text`（已清洗的待译文本）、`context`（上文）；批量：`items`（`[{"id":1,"text":"..."}]`）、`items_json`、`batch_size`/`count`、`text`（按行拼接） |
 
-元数据来源：入库事件（TransferComplete）触发的任务优先使用事件中的媒体信息（片名、简介、类型、TMDB ID、季集、分辨率等）；其他来源（手动添加、字幕匹配联动等）使用文件名解析兜底。所有字段同时可通过 `media.title`、`media.en_title` 等方式访问。
+元数据来源优先级：**入库事件（TransferComplete） > NFO > 文件名解析**。入库事件触发的任务优先使用事件中的媒体信息（片名、简介、类型、TMDB ID、季集、分辨率等）；其他来源（手动添加、字幕匹配联动等）以及事件未提供的字段，自动读取视频同级同名 `.nfo`（Emby/Jellyfin/Kodi 刮削生成）、同目录 `movie.nfo` 和父级目录 `tvshow.nfo`，读取年份、简介、题材、评分、演员、导演、单集标题、TMDB/IMDb/TVDB 编号等；最后再按文件名解析标题、年份与季集兜底。注意 NFO 没有媒体库分类字段，`category` 仅能由入库事件提供。所有字段同时可通过 `media.title`、`media.en_title` 等方式访问。
 
 ### 批量模式注意事项
 
@@ -144,7 +151,7 @@ Emby 对 `语言名` 或 `语言名 (备注)` 形式的字幕后缀显示更直�
 | `output_mode` / `output_mode_name` | `bilingual` / `chinese_only`，以及「双语字幕」/「纯中文字幕」 |
 | `variant` / `resolved_source` | 变体 `ai`/`aiasr`/`aiembedded`/`aimatch`/`ailocal`；来源 `asr`/`embedded`/`matched_external`/`local_external` |
 | `ext` | 固定为 `.srt` |
-| `title`、`en_title`、`year`、`season_episode`、`resolution`、`tmdbid` 等 | 与提示词模板相同的视频信息变量（入库事件元数据优先，文件名解析兜底），也可用 `media.title` 访问 |
+| `title`、`en_title`、`year`、`episode_title`、`season_episode`、`resolution`、`tmdbid` 等 | 与提示词模板相同的视频信息变量（入库事件 > NFO > 文件名解析），也可用 `media.title` 访问 |
 
 ### 保留临时原语言字幕
 
@@ -152,7 +159,8 @@ Emby 对 `语言名` 或 `语言名 (备注)` 形式的字幕后缀显示更直�
 
 - **开启**：翻译完成后保留 ASR 识别或内嵌字幕提取生成的原语言字幕（如 `视频名.en.srt`）。
 - **关闭**：翻译成功后自动删除本次由 ASR / 内嵌字幕提取生成的临时原语言字幕文件，只保留翻译后的中文字幕。
-- 只删除本次自动生成的临时字幕；用户自备的本地外挂字幕、字幕匹配联动传入的在线字幕不会被删除；翻译失败时也不会删除临时字幕，便于重试或排查。
+- 只删除插件自动生成的临时字幕（本次 ASR/内嵌提取生成，或此前由插件生成并被记录的临时字幕）；用户自备的本地外挂字幕、字幕匹配联动传入的在线字幕不会被删除；翻译失败时也不会删除临时字幕，便于重试或排查。
+- 开关解析兼容布尔值以及 `"false"`、`0`、`off` 等字符串形式；如果升级前已残留同名 `.en.srt` 临时文件且任务历史显示曾由内嵌/ASR 生成，关闭开关后也会一并清理。
 
 ## 功能特性
 

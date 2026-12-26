@@ -10,7 +10,7 @@ from app.schemas.types import EventType
 from app.sdk.logging import logger
 from app.plugins import _PluginBase
 from .core.compat_methods import AutoSubv3CompatMixin
-from .core.config_schema import build_config_form
+from .core.config_schema import build_config_form, normalize_bool
 from .core.legacy_views import build_legacy_page
 from .core.media_context import extract_transfer_media_meta
 from .core.models import (
@@ -59,7 +59,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
     # 主题色
     plugin_color = "#2C4F7E"
     # 插件版本
-    plugin_version = "4.2.0"
+    plugin_version = "4.3.0"
     # 插件作者
     plugin_author = "ifsherlock"
     # 作者主页
@@ -167,7 +167,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
         self._ai_prompt_system = config.get('ai_prompt_system', '') or ''
         self._ai_prompt_user = config.get('ai_prompt_user', '') or ''
         self._subtitle_naming_template = config.get('subtitle_naming_template', '') or ''
-        self._keep_temp_subtitle = config.get('keep_temp_subtitle', True) is not False
+        self._keep_temp_subtitle = normalize_bool(config.get('keep_temp_subtitle', True), default=True)
         if str(self._subtitle_naming_template).strip():
             naming_error = validate_prompt_template(self._subtitle_naming_template)
             if naming_error:

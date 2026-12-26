@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import xml.etree.ElementTree as ET
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 
@@ -96,6 +97,7 @@ MEDIA_META_KEYS = (
     "douban_id",
     "vote_average",
     "overview",
+    "episode_title",
     "tagline",
     "genres",
     "original_language",
@@ -278,6 +280,7 @@ def _normalize_pair(media: Any, meta: Any) -> Dict[str, Any]:
             put("vote_average", round(rating, 1))
 
     put("overview", _text(_field(media, "overview")))
+    put("episode_title", _text(_field(media, "episode_title")))
     put("tagline", _text(_field(media, "tagline")))
     put("genres", _join_names(_field(media, "genres"), separator=" / "))
     put("original_language", _text(_field(media, "original_language")))
@@ -491,7 +494,12 @@ def _pick(meta: Mapping[str, Any], parsed: Mapping[str, Any], key: str, parsed_k
 def build_media_context(video_file: str, media_meta: Any = None) -> Dict[str, Any]:
     """合并事件元数据与文件名解析结果，生成提示词模板可用的媒体变量。"""
     parsed = parse_video_file_info(video_file or "")
-    meta = normalize_media_meta(media_meta)
+    event_meta = normalize_media_meta(media_meta)
+    nfo_meta = read_nfo_media_meta(video_file)
+    meta = dict(nfo_meta)
+    for _key, _value in event_meta.items():
+        if not _is_blank(_value):
+            meta[_key] = _value
 
     title = _text(_pick(meta, parsed, "title"))
     name = _text(_pick(meta, parsed, "name")) or title
@@ -563,6 +571,7 @@ def build_media_context(video_file: str, media_meta: Any = None) -> Dict[str, An
         "doubanid": douban_id,
         "vote_average": vote_average,
         "overview": _text(meta.get("overview")),
+        "episode_title": _text(meta.get("episode_title")),
         "tagline": _text(meta.get("tagline")),
         "genres": _text(meta.get("genres")),
         "original_language": _text(meta.get("original_language")),
@@ -606,3 +615,285 @@ def build_media_context(video_file: str, media_meta: Any = None) -> Dict[str, An
     }
     media_context["media"] = dict(media_context)
     return media_context
+# ---------------------------------------------------------------------------
+# Emby / Kodi / Jellyfin 生成的 NFO 元数据读取（标准库解析）
+# ---------------------------------------------------------------------------
+
+_GENRE_NAMES_ZH = {
+    "action": "动作",
+    "adventure": "冒险",
+    "animation": "动画",
+    "anime": "动画",
+    "biography": "传记",
+    "comedy": "喜剧",
+    "crime": "犯罪",
+    "documentary": "纪录片",
+    "drama": "剧情",
+    "family": "家庭",
+    "fantasy": "奇幻",
+    "history": "历史",
+    "horror": "恐怖",
+    "music": "音乐",
+    "mystery": "悬疑",
+    "romance": "爱情",
+    "sci-fi": "科幻",
+    "science fiction": "科幻",
+    "short": "短片",
+    "sport": "运动",
+    "thriller": "惊悚",
+    "war": "战争",
+    "western": "西部",
+}
+
+
+def _local_tag(tag: Any) -> str:
+    text = str(tag or "")
+    if "}" in text:
+        text = text.rsplit("}", 1)[-1]
+    return text.strip().lower()
+
+
+def _nfo_first_text(node: Any, *names: str) -> str:
+    wanted = {name.lower() for name in names}
+    for child in list(node):
+        if _local_tag(child.tag) in wanted:
+            text = "".join(child.itertext()).strip()
+            if text:
+                return text
+    return ""
+
+
+def _nfo_all_texts(node: Any, name: str) -> List[str]:
+    target = name.lower()
+    values: List[str] = []
+    for child in list(node):
+        if _local_tag(child.tag) != target:
+            continue
+        text = "".join(child.itertext()).strip()
+        if text:
+            values.append(text)
+    return values
+
+
+def _nfo_child_attr(node: Any, child_name: str, attr: str = "type") -> Dict[str, str]:
+    result: Dict[str, str] = {}
+    target = child_name.lower()
+    for child in list(node):
+        if _local_tag(child.tag) != target:
+            continue
+        key = str(child.attrib.get(attr) or "").strip().lower()
+        value = "".join(child.itertext()).strip()
+        if key and value:
+            result[key] = value
+    return result
+
+
+def _nfo_float(value: Any) -> float:
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return 0.0
+    return round(number, 1) if number > 0 else 0.0
+
+
+def _nfo_int(value: Any) -> Optional[int]:
+    match = re.search(r"\d+", str(value or ""))
+    if not match:
+        return None
+    try:
+        number = int(match.group(0))
+    except ValueError:
+        return None
+    return number if number > 0 else None
+
+
+def _format_nfo_genres(values: List[str]) -> str:
+    cleaned: List[str] = []
+    for value in values:
+        text = value.strip()
+        if not text:
+            continue
+        lowered = text.lower()
+        text = _GENRE_NAMES_ZH.get(lowered, text)
+        if text not in cleaned:
+            cleaned.append(text)
+    return " / ".join(cleaned)
+
+
+def _parse_nfo_root(root: Any) -> tuple:
+    kind = _local_tag(root.tag)
+    meta: Dict[str, Any] = {}
+    if kind not in ("episodedetails", "tvshow", "movie"):
+        return "", {}
+
+    is_episode = kind == "episodedetails"
+    is_tv = kind in ("episodedetails", "tvshow")
+    meta["type"] = "电视剧" if is_tv else "电影"
+    meta["media_type"] = "tv" if is_tv else "movie"
+
+    title = _nfo_first_text(root, "title")
+    showtitle = _nfo_first_text(root, "showtitle")
+    original_title = _nfo_first_text(root, "originaltitle")
+    if is_episode:
+        if title:
+            meta["episode_title"] = title
+        if showtitle:
+            meta["title"] = showtitle
+        if original_title:
+            meta["original_title"] = original_title
+    else:
+        if title:
+            meta["title"] = title
+            meta["name"] = title
+        if original_title:
+            meta["original_title"] = original_title
+            if title and original_title != title and not re.search(r"[\u4e00-\u9fff]", original_title):
+                meta["en_title"] = original_title
+        elif title and not re.search(r"[\u4e00-\u9fff]", title):
+            meta["en_title"] = title
+
+    year = _to_year(_nfo_first_text(root, "year"))
+    if year:
+        meta["year"] = year
+    overview = _nfo_first_text(root, "plot", "outline")
+    if overview:
+        meta["overview"] = overview
+    tagline = _nfo_first_text(root, "tagline")
+    if tagline:
+        meta["tagline"] = tagline
+    status = _nfo_first_text(root, "status")
+    if status:
+        meta["status"] = status
+
+    release_date = _nfo_first_text(root, "premiered", "aired", "releasedate", "release_date")
+    if release_date:
+        meta["release_date"] = release_date
+
+    rating = _nfo_float(_nfo_first_text(root, "rating"))
+    if rating > 0:
+        meta["vote_average"] = rating
+
+    runtime = _nfo_int(_nfo_first_text(root, "runtime"))
+    if runtime:
+        meta["runtime"] = runtime
+
+    genres = _format_nfo_genres(_nfo_all_texts(root, "genre"))
+    if genres:
+        meta["genres"] = genres
+
+    actors: List[str] = []
+    for child in list(root):
+        if _local_tag(child.tag) != "actor":
+            continue
+        name = _nfo_first_text(child, "name")
+        if name and name not in actors:
+            actors.append(name)
+        if len(actors) >= 5:
+            break
+    if actors:
+        meta["actors"] = "、".join(actors)
+
+    directors: List[str] = []
+    for child in list(root):
+        if _local_tag(child.tag) != "director":
+            continue
+        text = "".join(child.itertext()).strip()
+        if text and text not in directors:
+            directors.append(text)
+        if len(directors) >= 3:
+            break
+    if directors:
+        meta["directors"] = "、".join(directors)
+
+    for child_name in ("uniqueid",):
+        for key, value in _nfo_child_attr(root, child_name).items():
+            if key in ("tmdb", "imdb", "tvdb"):
+                meta[f"{key}_id"] = value
+    direct_ids = {
+        "tmdb": _nfo_first_text(root, "tmdbid"),
+        "imdb": _nfo_first_text(root, "imdbid"),
+        "tvdb": _nfo_first_text(root, "tvdbid"),
+        "douban": _nfo_first_text(root, "doubanid"),
+    }
+    for key, value in direct_ids.items():
+        if value and not meta.get(f"{key}_id"):
+            meta[f"{key}_id"] = value
+
+    season = _nfo_int(_nfo_first_text(root, "season"))
+    if season is not None:
+        meta["season"] = season
+    episode = _nfo_int(_nfo_first_text(root, "episode"))
+    if episode is not None:
+        meta["episode"] = episode
+    return kind, meta
+
+
+def _parse_nfo_file(path: str) -> tuple:
+    try:
+        tree = ET.parse(path)
+        return _parse_nfo_root(tree.getroot())
+    except (ET.ParseError, OSError, ValueError):
+        return "", {}
+
+
+def _find_nfo_paths(video_file: str) -> tuple:
+    video_path = str(video_file or "").strip()
+    if not video_path:
+        return "", []
+    video_dir = os.path.dirname(video_path)
+    video_stem = os.path.splitext(os.path.basename(video_path))[0]
+    episode_nfo = ""
+    movie_nfo = ""
+    tvshow_nfos: List[str] = []
+    candidate = os.path.join(video_dir, f"{video_stem}.nfo")
+    if os.path.isfile(candidate):
+        episode_nfo = candidate
+    movie_candidate = os.path.join(video_dir, "movie.nfo")
+    if os.path.isfile(movie_candidate) and not episode_nfo:
+        movie_nfo = movie_candidate
+    current = video_dir
+    for _ in range(3):
+        if not current:
+            break
+        candidate = os.path.join(current, "tvshow.nfo")
+        if os.path.isfile(candidate) and candidate not in tvshow_nfos:
+            tvshow_nfos.append(candidate)
+        parent = os.path.dirname(current.rstrip("\\/"))
+        if not parent or parent == current:
+            break
+        current = parent
+    return episode_nfo or movie_nfo, tvshow_nfos
+
+
+def read_nfo_media_meta(video_file: str) -> Dict[str, Any]:
+    """从媒体同级 NFO（及父目录 tvshow.nfo）读取元数据，供翻译提示词/命名变量兜底。"""
+    primary_path, tvshow_paths = _find_nfo_paths(video_file)
+    primary_kind, primary_meta = _parse_nfo_file(primary_path) if primary_path else ("", {})
+    tvshow_meta: Dict[str, Any] = {}
+    for path in tvshow_paths:
+        kind, meta = _parse_nfo_file(path)
+        if kind == "tvshow" and meta:
+            tvshow_meta = meta
+            break
+    if not primary_meta and not tvshow_meta:
+        return {}
+
+    if not tvshow_meta:
+        return primary_meta
+    if not primary_meta:
+        return tvshow_meta
+
+    merged = dict(primary_meta)
+    # 剧集详情（plot/评分/单集信息）优先；剧名、年份、题材、状态等优先取剧集总 NFO
+    for key in ("title", "en_title", "original_title", "year", "genres", "status"):
+        if tvshow_meta.get(key):
+            merged[key] = tvshow_meta[key]
+    for key in ("overview", "tagline", "release_date", "vote_average", "runtime", "season", "episode",
+                "episode_title", "actors", "directors", "tmdb_id", "imdb_id", "tvdb_id", "douban_id",
+                "type", "media_type"):
+        if not merged.get(key) and tvshow_meta.get(key):
+            merged[key] = tvshow_meta[key]
+    # 单集 NFO 的 aired 日期不应覆盖剧集首播日期：剧集总 NFO 有 premiered 时优先
+    if tvshow_meta.get("release_date") and primary_kind == "episodedetails":
+        merged["release_date"] = tvshow_meta["release_date"]
+    return merged

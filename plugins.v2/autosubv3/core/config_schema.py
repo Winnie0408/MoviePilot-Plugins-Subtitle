@@ -3,6 +3,21 @@ from typing import Any, Dict, List, Tuple
 from .models import GenerationMode, OverwritePolicy, SourcePolicy, TriggerType
 
 
+def normalize_bool(value: Any, default: bool = True) -> bool:
+    """兼容前端布尔值以及字符串/数字形式的开关值。"""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on", "是", "开启", "启用"):
+        return True
+    if text in ("0", "false", "no", "off", "否", "关闭", "禁用", ""):
+        return False
+    return default
+
 def normalize_text(value: Any) -> str:
     return str(value or "").strip()
 
