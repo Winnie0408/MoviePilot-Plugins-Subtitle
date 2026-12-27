@@ -4,9 +4,9 @@
 不会修改插件的全局设置，也不会影响队列中的其他任务。
 """
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
-from .config_schema import normalize_bool, normalize_text
+from .config_schema import normalize_text
 
 
 TASK_OVERRIDE_BOOL_KEYS = (
@@ -34,6 +34,8 @@ TASK_OVERRIDE_ENUM_VALUES = {
 }
 
 _INHERIT_TEXT_VALUES = {"", "inherit", "global", "default", "none", "null"}
+_TRUE_TEXT_VALUES = {"1", "true", "yes", "on", "是", "开启", "启用"}
+_FALSE_TEXT_VALUES = {"0", "false", "no", "off", "否", "关闭", "禁用"}
 
 
 def _is_inherit_value(value: Any) -> bool:
@@ -44,8 +46,21 @@ def _is_inherit_value(value: Any) -> bool:
     return False
 
 
+def _parse_override_bool(value: Any) -> Optional[bool]:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = normalize_text(value).lower()
+    if text in _TRUE_TEXT_VALUES:
+        return True
+    if text in _FALSE_TEXT_VALUES:
+        return False
+    return None
+
+
 def normalize_task_overrides(raw: Any) -> Dict[str, Any]:
-    """只保留受支持的临时参数；空值/继承标记会被移除。"""
+    """只保留受支持的临时参数；空值、继承标记和无法识别的值会被移除。"""
     if not isinstance(raw, dict):
         return {}
     normalized: Dict[str, Any] = {}
@@ -55,7 +70,9 @@ def normalize_task_overrides(raw: Any) -> Dict[str, Any]:
         value = raw.get(key)
         if _is_inherit_value(value):
             continue
-        normalized[key] = normalize_bool(value, default=False)
+        parsed = _parse_override_bool(value)
+        if parsed is not None:
+            normalized[key] = parsed
     for key, allowed_values in TASK_OVERRIDE_ENUM_VALUES.items():
         if key not in raw:
             continue

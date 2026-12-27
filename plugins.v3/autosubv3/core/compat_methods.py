@@ -1,7 +1,7 @@
 import os
 import re
-import threading
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -51,18 +51,18 @@ class AutoSubv3CompatMixin:
     def _ok(data: Any = None, message: str = "ok") -> Dict[str, Any]:
         return {"success": True, "message": message, "data": data}
 
-    def _task_override_state(self):
-        state = getattr(self, "_task_override_thread_state", None)
-        if state is None:
-            state = threading.local()
-            self._task_override_thread_state = state
-        return state
+    def _task_override_var(self) -> ContextVar:
+        var = getattr(self, "_task_override_context_var", None)
+        if var is None:
+            var = ContextVar(f"autosubv3_task_overrides_{id(self)}", default=None)
+            self._task_override_context_var = var
+        return var
 
     def _current_task_overrides(self) -> Optional[Dict[str, Any]]:
-        state = getattr(self, "_task_override_thread_state", None)
-        if state is None or not getattr(state, "active", False):
+        try:
+            return self._task_override_var().get()
+        except Exception:
             return None
-        return getattr(state, "overrides", None)
 
     def _effective_option(self, attr_name: str, default: Any = None) -> Any:
         key = str(attr_name or "").lstrip("_")
@@ -75,18 +75,15 @@ class AutoSubv3CompatMixin:
 
     @contextmanager
     def _task_override_context(self, overrides: Optional[Dict[str, Any]] = None):
-        state = self._task_override_state()
-        previous_active = getattr(state, "active", False)
-        previous_overrides = getattr(state, "overrides", None)
-        active_overrides = dict(previous_overrides or {}) if previous_active else {}
+        var = self._task_override_var()
+        previous_overrides = var.get()
+        active_overrides = dict(previous_overrides or {}) if previous_overrides is not None else {}
         active_overrides.update(normalize_task_overrides(overrides))
-        state.active = True
-        state.overrides = active_overrides
+        token = var.set(active_overrides)
         try:
             yield
         finally:
-            state.active = previous_active
-            state.overrides = previous_overrides
+            var.reset(token)
 
     def _task_override_defaults(self) -> Dict[str, Any]:
         return {

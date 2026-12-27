@@ -433,13 +433,35 @@ class TaskService:
                 next_source_subtitle = ""
             force_generate = True
             reuse_output_variant = task.output_variant if reuse_requested else ""
-            reuse_output_path = task.output_path if reuse_requested and requested_overwrite == OverwritePolicy.BACKUP_REPLACE.value else ""
-            reuse_source_lang = task.source_lang or task.source_subtitle_lang or ""
+            old_task_overrides = normalize_task_overrides(getattr(task, "task_overrides", None))
             next_task_overrides = (
                 requested_task_overrides
                 if overrides_explicit
-                else normalize_task_overrides(getattr(task, "task_overrides", None))
+                else old_task_overrides
             )
+            output_impacting_changed = any(
+                old_task_overrides.get(key) != next_task_overrides.get(key)
+                for key in (
+                    "translate_zh",
+                    "skip_chinese",
+                    "whisper_only",
+                    "enable_asr",
+                    "auto_detect_language",
+                    "translate_preference",
+                    "faster_whisper_model",
+                    "subtitle_output_mode",
+                )
+            )
+            # 临时设置改变了输出模式/翻译开关/语言来源时，不能沿用旧任务的输出路径，
+            # 否则纯中文字幕可能覆盖到双语路径，或双语字幕写进 .chi.srt。
+            reuse_output_path = (
+                task.output_path
+                if reuse_requested
+                and requested_overwrite == OverwritePolicy.BACKUP_REPLACE.value
+                and not output_impacting_changed
+                else ""
+            )
+            reuse_source_lang = task.source_lang or task.source_subtitle_lang or ""
             ok = self.add_task(
                 task.video_file,
                 task.source if isinstance(task.source, TaskSource) else TaskSource.MANUAL,

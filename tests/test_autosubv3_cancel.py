@@ -2144,3 +2144,75 @@ def test_queue_worker_forwards_task_overrides():
     worker.consume()
 
     assert captured["task_overrides"] == {"whisper_only": True}
+
+
+def test_task_overrides_ignore_unrecognized_bool_values():
+    module = load_plugin_module()
+    overrides_module = sys.modules[f"{module.__name__}.core.task_overrides"]
+
+    normalized = overrides_module.normalize_task_overrides(
+        {
+            "translate_zh": "maybe",
+            "skip_chinese": "yes",
+            "whisper_only": "unknown",
+            "enable_asr": 0,
+            "auto_detect_language": None,
+            "keep_temp_subtitle": "1",
+        }
+    )
+
+    assert normalized == {
+        "skip_chinese": True,
+        "enable_asr": False,
+        "keep_temp_subtitle": True,
+    }
+
+
+def test_restart_changed_overrides_do_not_reuse_old_output_path(tmp_path):
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    video = tmp_path / "Movie.mkv"
+    video.write_bytes(b"video")
+    assert plugin.add_task(
+        str(video),
+        module.TaskSource.SUBTITLE_MANUAL_UPLOAD,
+        force_generate=True,
+        task_overrides={"whisper_only": True},
+    )
+    original = next(iter(plugin._tasks.values()))
+    plugin._task_queue.get_nowait()
+    original.status = module.TaskStatus.COMPLETED
+    original.resolved_source = module.ResolvedSource.ASR.value
+    original.source_policy = module.SourcePolicy.AUTO.value
+    original.output_path = str(tmp_path / "Movie.chi.srt")
+
+    def remove_reruns():
+        for task_id in [tid for tid, item in plugin._tasks.items() if item.rerun_of == original.task_id]:
+            plugin._tasks.pop(task_id, None)
+        while not plugin._task_queue.empty():
+            plugin._task_queue.get_nowait()
+
+    changed_result = plugin.restart_tasks(
+        [original.task_id],
+        overwrite_policy=module.OverwritePolicy.BACKUP_REPLACE.value,
+        task_overrides={},
+    )
+    changed_task = next(
+        task for task in plugin._tasks.values() if task.rerun_of == original.task_id
+    )
+    assert "task_overrides" not in changed_result["added"][0]
+    assert changed_task.task_overrides == {}
+    assert changed_task.reuse_output_path == ""
+    assert changed_task.output_variant == ""
+    remove_reruns()
+
+    same_result = plugin.restart_tasks(
+        [original.task_id],
+        overwrite_policy=module.OverwritePolicy.BACKUP_REPLACE.value,
+        task_overrides={"whisper_only": True},
+    )
+    same_task = next(
+        task for task in plugin._tasks.values() if task.rerun_of == original.task_id
+    )
+    assert same_result["added"][0]["task_overrides"] == {"whisper_only": True}
+    assert same_task.reuse_output_path == str(tmp_path / "Movie.chi.srt")

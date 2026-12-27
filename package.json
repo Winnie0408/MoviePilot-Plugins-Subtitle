@@ -159,7 +159,7 @@
         "name": "AI字幕生成(联动版)",
         "description": "自动生成字幕并翻译成中文，支持 faster-whisper 识别、字幕提取和大模型并发翻译，可联动字幕匹配功能。",
         "labels": "字幕,AI,翻译",
-        "version": "3.9.0",
+        "version": "3.9.1",
         "icon": "https://raw.githubusercontent.com/ifsherlock/MoviePilot-Plugins/main/icons/autosubtitles.jpeg",
         "author": "ifsherlock",
         "author_url": "https://github.com/ifsherlock",
@@ -201,7 +201,8 @@
             "v3.5.33": "Whisper字幕提取进度改为百分比显示，每10%打一次日志",
             "v3.5.32": "Whisper字幕提取添加每50段进度日志",
             "v3.5.31": "Ling-flash-2.0测试通过；采用fewshot示例格式，token降低26%；全场景3/3成功",
-            "v3.5.30": "优化批量翻译prompt为fewshot示例格式，token消耗降低30%；当前测试最优prompt"
+            "v3.5.30": "优化批量翻译prompt为fewshot示例格式，token消耗降低30%；当前测试最优prompt",
+            "v3.9.1": "代码复审修复：任务级临时参数改用 ContextVar 并传播到批量翻译并发工作线程，修复开启临时输出模式或纯中文字幕强制模式时并发翻译仍按全局双语设置输出的问题；重新生成任务且临时设置改变了翻译开关、输出模式或语言来源时不再沿用旧输出路径；无法识别的布尔临时参数值会被忽略而不再被误当作关闭。"
         },
         "release": true
     }

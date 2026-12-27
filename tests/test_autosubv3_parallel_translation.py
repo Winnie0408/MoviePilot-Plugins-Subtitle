@@ -6,7 +6,7 @@ import types
 
 import pytest
 
-from test_autosubv3_cancel import load_plugin_module
+from test_autosubv3_cancel import load_plugin_module, make_plugin
 
 
 class ConcurrencyProbeOpenAi:
@@ -153,3 +153,68 @@ def test_parallel_prompt_rendering_runs_before_workers_and_stats_are_exact(modul
     assert state["stats"]["translated"] == 48
     assert state["stats"]["failed"] == 0
     assert render_threads and all(name == main_thread_name for name in render_threads)
+
+
+class _StaticBatchOpenAi:
+    last_error = ""
+
+    def translate_batch_to_zh(self, texts, max_retries=3, system_prompt=None, user_prompt=None):
+        return True, ["简体译文" for _ in texts]
+
+    def translate_to_zh(self, text, context=None, max_retries=3, system_prompt=None, user_prompt=None):
+        return True, "简体译文"
+
+
+def _make_translation_plugin(module, texts):
+    plugin = make_plugin(module)
+    plugin._translate_zh = True
+    plugin._skip_chinese = False
+    plugin._whisper_only = False
+    plugin._subtitle_output_mode = "bilingual"
+    plugin._enable_batch = True
+    plugin._batch_size = 1
+    plugin._parallel_workers = 2
+    plugin._context_window = 0
+    plugin._max_retries = 1
+    plugin._max_translation_failure_rate = 0.5
+    plugin._openai = _StaticBatchOpenAi()
+    plugin._AutoSubv3__load_srt = lambda _path: [
+        types.SimpleNamespace(content=text) for text in texts
+    ]
+    saved = []
+    plugin._AutoSubv3__save_srt = lambda _path, items: saved.extend(item.content for item in items)
+    plugin._AutoSubv3__raise_if_task_cancelled = lambda: None
+    return plugin, saved
+
+
+def test_forced_chinese_only_mode_applies_inside_parallel_workers(module):
+    plugin, saved = _make_translation_plugin(
+        module,
+        ["这是繁體中文字幕內容，應該只輸出簡體中文。", "第二行繁體中文字幕。"],
+    )
+
+    with plugin._task_override_context({}):
+        plugin._AutoSubv3__translate_zh_subtitle(
+            "und",
+            "source.srt",
+            "dest.srt",
+            output_mode="bilingual",
+        )
+
+    assert saved == ["简体译文", "简体译文"]
+    assert plugin._subtitle_output_mode == "bilingual"
+
+
+def test_task_override_output_mode_applies_inside_parallel_workers(module):
+    plugin, saved = _make_translation_plugin(module, ["Hello world", "Second line"])
+
+    with plugin._task_override_context({"subtitle_output_mode": "chinese_only"}):
+        plugin._AutoSubv3__translate_zh_subtitle(
+            "en",
+            "source.srt",
+            "dest.srt",
+            output_mode="chinese_only",
+        )
+
+    assert saved == ["简体译文", "简体译文"]
+    assert plugin._subtitle_output_mode == "bilingual"

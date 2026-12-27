@@ -4,6 +4,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import srt
@@ -454,7 +455,12 @@ class TranslationService:
         last_report_pct = -10
 
         with ThreadPoolExecutor(max_workers=actual_workers) as executor:
-            futures = [executor.submit(process_batch, prepared) for prepared in prepared_batches]
+            # 每个工作线程继承提交时的任务上下文（任务级临时参数存放在 ContextVar 中），
+            # 避免并发批次回退/格式化时读到主线程之外的全局设置。
+            futures = [
+                executor.submit(copy_context().run, process_batch, prepared)
+                for prepared in prepared_batches
+            ]
 
             for future in as_completed(futures):
                 self._raise_if_task_cancelled()
