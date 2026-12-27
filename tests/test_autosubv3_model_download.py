@@ -294,3 +294,37 @@ def test_asr_entry_keeps_environment_on_success_retries_and_cancellation(setup_m
     assert setup.asr.time.sleep.call_count == (2 if outcome == "failure" else 0)
     if not proxy_enabled:
         proxy_config.assert_not_called()
+
+
+def test_asr_progress_logs_incrementally_while_consuming_segments(setup_model, monkeypatch):
+    setup = setup_model
+    create_cached_model(setup)
+    monkeypatch.setattr(setup.asr, "resolve_model_path", lambda *_args, **_kwargs: str(setup.model))
+    monkeypatch.setattr(setup.asr.psutil, "cpu_count", lambda **_kwargs: 2, raising=False)
+    monkeypatch.setattr(setup.asr.srt, "Subtitle", lambda **kwargs: types.SimpleNamespace(**kwargs))
+
+    logger = Mock()
+
+    def segments():
+        yield types.SimpleNamespace(start=0.0, end=10.0, text="first", words=[])
+        # 如果实现先 list(segments) 把生成器耗尽，此时日志中还没有任何进度记录，断言会失败
+        messages = [str(call) for call in logger.info.call_args_list]
+        assert any("提取进度：10%" in message for message in messages), messages
+        yield types.SimpleNamespace(start=10.0, end=100.0, text="second", words=[])
+
+    model = Mock()
+    model.transcribe.return_value = (
+        segments(),
+        types.SimpleNamespace(language="en", language_probability=1.0, duration=100.0),
+    )
+    setup.whisper.WhisperModel = Mock(return_value=model)
+    service = setup.asr.AsrService(
+        logger, threading.Event(), lambda: False, lambda: None, lambda _lang: False,
+        lambda: str(setup.cache.parent), lambda: "tiny", lambda: False,
+        Mock(return_value=PROXIES), lambda: 5, lambda: 100, lambda _text: None,
+    )
+    service.merge_srt = lambda subs: subs
+    service.save_srt = Mock()
+
+    assert service.do_speech_recognition("en", "audio.wav") == (True, "en")
+    assert any("提取完成，共处理 2 段" in str(call) for call in logger.info.call_args_list)

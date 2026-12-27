@@ -105,19 +105,30 @@ class AsrService:
                     return None, None
                 raise e
 
-            seg_list = list(segments)
-            total_duration = seg_list[-1].end if seg_list else 0
-            total_count = len(seg_list)
+            # faster-whisper 的 segments 是惰性生成器：逐段消费才能让识别与日志进度同步刷新。
+            # 不能先 list(segments)：那会等整段音频全部识别完后，才在循环里一次性刷出所有进度日志。
+            total_duration = 0.0
+            for duration_attr in ("duration", "duration_after_vad"):
+                try:
+                    duration_value = float(getattr(info, duration_attr, 0) or 0)
+                except (TypeError, ValueError):
+                    duration_value = 0.0
+                if duration_value > 0:
+                    total_duration = duration_value
+                    break
+            total_count = 0
             subs = []
             idx = 0
             last_pct = 0
-            for segment in seg_list:
+            for segment in segments:
                 if self._event.is_set() or self._is_current_task_cancelled():
                     self._logger.info(f"[Whisper音频提取文本] {video_name} - 用户中断，停止提取")
                     raise UserInterruptException("用户中断当前任务")
-                pct = int(segment.end / total_duration * 100) if total_duration > 0 else 0
-                if pct >= last_pct + 10:
-                    self._logger.info(f"[Whisper音频提取文本] {video_name} - 提取进度：{pct}%（{segment.end:.1f}s / {total_duration:.1f}s）")
+                total_count += 1
+                segment_end = float(getattr(segment, "end", 0) or 0)
+                pct = int(segment_end / total_duration * 100) if total_duration > 0 else 0
+                if total_duration > 0 and pct >= last_pct + 10:
+                    self._logger.info(f"[Whisper音频提取文本] {video_name} - 提取进度：{pct}%（{segment_end:.1f}s / {total_duration:.1f}s）")
                     last_pct = pct
                 if segment.words:
                     for word in segment.words:
