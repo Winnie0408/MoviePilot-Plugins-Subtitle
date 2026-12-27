@@ -165,7 +165,7 @@
         "name": "AI字幕生成(联动版)",
         "description": "自动生成字幕并翻译成中文，支持 faster-whisper 识别、字幕提取和大模型并发翻译，可联动字幕匹配功能。",
         "labels": "字幕,AI,翻译",
-        "version": "3.8.2",
+        "version": "3.8.3",
         "icon": "https://raw.githubusercontent.com/ifsherlock/MoviePilot-Plugins/main/icons/autosubtitles.jpeg",
         "author": "ifsherlock",
         "author_url": "https://github.com/ifsherlock",
@@ -174,6 +174,7 @@
         "v2": true,
         "v3": false,
         "history": {
+      "v3.8.3": "新增“仅生成字幕（不翻译）”开关：只进行 Whisper/字幕源生成并输出原语言字幕（如中文视频生成 视频名.chi.srt），不调用 AI 翻译、无需配置 AI API，也不会因“中文视频不翻译”跳过任务；原有翻译与联动模式保持不变。",
       "v3.8.2": "代码复审修复：保留纯数字字幕内容、拒绝空译文、并发场景下 last_error 改为线程隔离、补齐常用语言 Emby 标签与中文名映射、临时字幕路径匹配忽略 Windows 大小写差异，并为 NFO 增加 release 年份与电影 name 兜底。",
       "v3.8.1": "修复批量翻译并发路径的线程安全问题：提示词在主线程预先渲染，工作线程只负责并发请求，统计计数加锁，并对批次大小和并发线程数增加兜底；补充批次开始/完成调试日志与并发回归测试。",
             "v3.8.0": "支持从媒体同级 NFO（Emby/Jellyfin/Kodi 刮削生成）及父目录 tvshow.nfo 读取年份、简介、题材、评分、演员、导演、单集标题等元数据，补齐提示词与字幕命名变量（新增 episode_title）；修复关闭“保留临时原语言字幕”后临时原语言字幕未被删除的问题，兼容字符串开关值并记录插件生成的临时字幕，避免其被当作外挂字幕跳过清理。",

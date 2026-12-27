@@ -60,7 +60,7 @@ class GenerationPipeline:
         file_path, file_ext = os.path.splitext(video_file)
         file_name = os.path.basename(video_file)
         linked_force_generate = force_generate or plugin._is_subtitle_manual_upload_source(source)
-        if plugin._skip_chinese and plugin.is_video_skip_chinese(video_file):
+        if plugin._skip_chinese_translation_enabled() and plugin.is_video_skip_chinese(video_file):
             if linked_force_generate:
                 self._logger.info("[Step 3] 联动强制生成：跳过中文视频历史忽略记录")
             else:
@@ -82,7 +82,7 @@ class GenerationPipeline:
             ret, lang, gen_sub_path = plugin._AutoSubv3__generate_subtitle(
                 video_file,
                 file_path,
-                plugin._enable_asr,
+                plugin._enable_asr or bool(getattr(plugin, "_whisper_only", False)),
                 source_subtitle_path=source_subtitle_path,
                 source_subtitle_lang=source_subtitle_lang,
                 source_policy=source_policy,
@@ -111,7 +111,7 @@ class GenerationPipeline:
                     if plugin._send_notify:
                         plugin.post_message(mtype=NotificationType.Plugin, title="【自动字幕生成】", text=message)
                     return TaskStatus.NO_AUDIO
-                if lang == "skip_chinese" or plugin.is_video_skip_chinese(video_file):
+                if lang == "skip_chinese" or (plugin._skip_chinese_translation_enabled() and plugin.is_video_skip_chinese(video_file)):
                     message = f" 媒体: {file_name}\n 中文视频跳过翻译"
                     if plugin._send_notify:
                         plugin.post_message(mtype=NotificationType.Plugin, title="【自动字幕生成】", text=message)
@@ -127,7 +127,8 @@ class GenerationPipeline:
 
             self._logger.info("[Step 6] 翻译字幕（如果需要）")
             translated_to_zh = False
-            if plugin._translate_zh:
+            original_output_path = ""
+            if plugin._translation_enabled():
                 self._logger.info("开始翻译字幕为中文 ...")
                 translated_subtitle, output_variant = plugin._prepare_output_path(
                     file_path,
@@ -170,11 +171,39 @@ class GenerationPipeline:
                 translated_to_zh = True
                 if not bool(getattr(plugin, "_keep_temp_subtitle", True)):
                     plugin._cleanup_temp_source_subtitle(gen_sub_path, translated_subtitle, resolved_source, video_file=video_file)
+            else:
+                self._logger.info("不执行翻译，仅输出原语言字幕")
+                normalized_overwrite = plugin._normalize_overwrite_policy(overwrite_policy)
+                output_service = plugin._get_subtitle_output()
+                if resolved_source in (ResolvedSource.ASR.value, ResolvedSource.EMBEDDED.value):
+                    original_target = output_service.prepare_original_output_path(file_path, lang)
+                    if os.path.exists(original_target):
+                        if normalized_overwrite == OverwritePolicy.SKIP.value:
+                            self._logger.info(f"原语言字幕已存在，按覆盖策略跳过：{original_target}")
+                            if plugin._current_processing_task:
+                                plugin._current_processing_task.output_path = str(original_target)
+                            return TaskStatus.IGNORED
+                        if normalized_overwrite == OverwritePolicy.BACKUP_REPLACE.value:
+                            backup_path = plugin._backup_existing_file(str(original_target))
+                            self._logger.info(f"覆盖前备份原语言字幕：{backup_path}")
+                finalized_subtitle = output_service.finalize_original_subtitle(
+                    file_path,
+                    str(gen_sub_path),
+                    lang,
+                    resolved_source,
+                )
+                original_output_path = str(finalized_subtitle)
+                if plugin._current_processing_task:
+                    plugin._current_processing_task.output_path = original_output_path
+                    plugin._current_processing_task.output_variant = ""
+                self._logger.info(f"原语言字幕生成完成：{os.path.basename(original_output_path)}")
 
             end_time = time.time()
             message = f" 媒体: {file_name}\n 处理完成\n 字幕原始语言: {lang}\n "
             if translated_to_zh:
                 message += "字幕翻译语言: zh\n "
+            elif original_output_path:
+                message += f"仅生成原语言字幕（未翻译）：{os.path.basename(original_output_path)}\n "
             message += f"耗时：{round(end_time - start_time, 2)}秒"
             self._logger.info(f"自动字幕生成 处理完成：{message}")
             self._logger.info("")

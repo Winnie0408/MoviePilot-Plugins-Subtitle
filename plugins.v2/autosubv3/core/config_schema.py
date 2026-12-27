@@ -145,6 +145,25 @@ def build_config_form() -> Tuple[List[dict], Dict[str, Any]]:
                             "props": {"cols": 12},
                             "content": [
                                 {
+                                    "component": "VSwitch",
+                                    "props": {
+                                        "model": "whisper_only",
+                                        "label": "仅生成字幕（不翻译）",
+                                        "hint": "只生成原语言字幕，不调用 AI 翻译；开启后无需配置 AI API，中文视频也会正常生成字幕而不会跳过",
+                                    },
+                                }
+                            ],
+                        }
+                    ],
+                },
+                {
+                    "component": "VRow",
+                    "content": [
+                        {
+                            "component": "VCol",
+                            "props": {"cols": 12},
+                            "content": [
+                                {
                                     "component": "VTextarea",
                                     "props": {
                                         "model": "path_list",
@@ -419,6 +438,7 @@ def build_config_form() -> Tuple[List[dict], Dict[str, Any]]:
         "file_size": "10",
         "translate_preference": "english_first",
         "translate_zh": True,
+        "whisper_only": False,
         "enable_asr": True,
         "auto_detect_language": False,
         "skip_chinese": False,

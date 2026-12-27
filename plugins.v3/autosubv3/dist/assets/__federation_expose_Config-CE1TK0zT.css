@@ -103,27 +103,27 @@
   white-space: nowrap;
 }
 
-.autosub-config[data-v-5eb01a32] {
+.autosub-config[data-v-37aaf3e7] {
   container: autosub-config / inline-size;
   width: 100%;
   background: rgb(var(--v-theme-background));
 }
-.config-shell[data-v-5eb01a32] {
+.config-shell[data-v-37aaf3e7] {
   padding: 18px;
 }
-.config-tabs[data-v-5eb01a32] {
+.config-tabs[data-v-37aaf3e7] {
   padding-inline: 10px;
 }
-.config-section[data-v-5eb01a32] {
+.config-section[data-v-37aaf3e7] {
   margin-bottom: 20px;
 }
-.section-title[data-v-5eb01a32] {
+.section-title[data-v-37aaf3e7] {
   color: rgba(var(--v-theme-on-surface), 0.68);
   font-size: 13px;
   font-weight: 600;
   margin-bottom: 8px;
 }
-.config-footer[data-v-5eb01a32] {
+.config-footer[data-v-37aaf3e7] {
   flex-wrap: wrap;
   align-items: center;
   border-top: 1px solid rgba(var(--v-theme-on-surface), 0.12);
@@ -131,7 +131,7 @@
   gap: 10px;
   padding-top: 16px;
 }
-.prompt-example[data-v-5eb01a32] {
+.prompt-example[data-v-37aaf3e7] {
   background: rgba(var(--v-theme-on-surface), 0.05);
   border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
   border-radius: 6px;
@@ -143,50 +143,50 @@
   padding: 12px;
   white-space: pre-wrap;
 }
-.prompt-vars[data-v-5eb01a32] {
+.prompt-vars[data-v-37aaf3e7] {
   font-size: 12px;
   line-height: 1.6;
 }
-.prompt-vars summary[data-v-5eb01a32] {
+.prompt-vars summary[data-v-37aaf3e7] {
   color: rgb(var(--v-theme-primary));
   cursor: pointer;
   font-weight: 600;
   margin-bottom: 8px;
 }
-.prompt-vars-group[data-v-5eb01a32] {
+.prompt-vars-group[data-v-37aaf3e7] {
   color: rgba(var(--v-theme-on-surface), 0.72);
   font-weight: 600;
   margin: 10px 0 4px;
 }
-.prompt-vars table[data-v-5eb01a32] {
+.prompt-vars table[data-v-37aaf3e7] {
   border-collapse: collapse;
   width: 100%;
 }
-.prompt-vars td[data-v-5eb01a32] {
+.prompt-vars td[data-v-37aaf3e7] {
   border-top: 1px solid rgba(var(--v-theme-on-surface), 0.08);
   padding: 4px 6px;
   vertical-align: top;
 }
-.prompt-vars td[data-v-5eb01a32]:first-child {
+.prompt-vars td[data-v-37aaf3e7]:first-child {
   white-space: nowrap;
 }
-.prompt-vars code[data-v-5eb01a32] {
+.prompt-vars code[data-v-37aaf3e7] {
   font-size: 11px;
   white-space: normal;
   word-break: break-all;
 }
-.prompt-vars-tip[data-v-5eb01a32] {
+.prompt-vars-tip[data-v-37aaf3e7] {
   color: rgba(var(--v-theme-on-surface), 0.66);
   margin-top: 10px;
 }
 @container autosub-config (max-width: 480px) {
-.config-shell[data-v-5eb01a32] {
+.config-shell[data-v-37aaf3e7] {
     padding: 12px;
 }
-.config-footer[data-v-5eb01a32] {
+.config-footer[data-v-37aaf3e7] {
     gap: 4px;
 }
-.config-footer button[data-v-5eb01a32] {
+.config-footer button[data-v-37aaf3e7] {
     padding-inline: 8px;
     letter-spacing: normal;
 }

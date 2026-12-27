@@ -1851,3 +1851,92 @@ def test_asr_merge_splits_long_word_segments_by_duration_and_punctuation():
     assert all((item.end - item.start).total_seconds() <= 4.7 for item in merged)
     assert merged[0].content.endswith("GC-1")
     assert merged[1].content == "News live at 8:00."
+
+
+def test_whisper_only_mode_generates_chinese_subtitle_without_translation(tmp_path):
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    plugin._translate_zh = True
+    plugin._skip_chinese = True
+    plugin._whisper_only = True
+    plugin._enable_asr = False
+
+    video = tmp_path / "中文视频.mkv"
+    video.write_bytes(b"video")
+    generated_source = tmp_path / "中文视频.zh.srt"
+    generated_source.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好，世界\n", encoding="utf-8")
+    captured = {}
+
+    def fake_generate(video_file, subtitle_file, enable_asr=True, **kwargs):
+        captured["enable_asr"] = enable_asr
+        return True, "zh", (generated_source, module.ResolvedSource.ASR.value)
+
+    plugin._AutoSubv3__generate_subtitle = fake_generate
+    plugin._AutoSubv3__translate_zh_subtitle = lambda *args, **kwargs: (_ for _ in ()).throw(
+        AssertionError("仅生成字幕模式不应调用翻译")
+    )
+    plugin._AutoSubv3__raise_if_task_cancelled = lambda: None
+    plugin.is_video_skipped = lambda _path: False
+    plugin.is_video_skip_chinese = lambda _path: True
+    plugin._AutoSubv3__target_subtitle_exists = lambda _path: False
+    plugin._current_processing_task = module.TaskItem(
+        task_id="whisper-only-zh",
+        video_file=str(video),
+        source=module.TaskSource.MANUAL,
+        add_time=module.datetime.now(),
+    )
+
+    status = plugin._AutoSubv3__process_autosub(
+        str(video),
+        source_policy=module.SourcePolicy.ASR.value,
+    )
+
+    final_subtitle = tmp_path / "中文视频.chi.srt"
+    assert status == module.TaskStatus.COMPLETED
+    assert captured["enable_asr"] is True
+    assert final_subtitle.exists()
+    assert not generated_source.exists()
+    assert "你好，世界" in final_subtitle.read_text(encoding="utf-8")
+    assert plugin._current_processing_task.output_path == str(final_subtitle)
+    assert plugin._current_processing_task.source_lang == "zh"
+    assert plugin._current_processing_task.resolved_source == module.ResolvedSource.ASR.value
+
+
+def test_skip_chinese_still_ignores_historical_record_in_normal_mode(tmp_path):
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    plugin._translate_zh = True
+    plugin._skip_chinese = True
+    plugin._whisper_only = False
+    video = tmp_path / "中文视频.mkv"
+    video.write_bytes(b"video")
+    plugin.is_video_skipped = lambda _path: False
+    plugin.is_video_skip_chinese = lambda _path: True
+
+    status = plugin._AutoSubv3__process_autosub(str(video))
+
+    assert status == module.TaskStatus.IGNORED
+
+
+def test_whisper_only_disables_translation_and_skip_chinese_helpers():
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    plugin._translate_zh = True
+    plugin._skip_chinese = True
+    plugin._whisper_only = False
+    assert plugin._translation_enabled() is True
+    assert plugin._skip_chinese_translation_enabled() is True
+
+    plugin._whisper_only = True
+    assert plugin._translation_enabled() is False
+    assert plugin._skip_chinese_translation_enabled() is False
+
+
+def test_whisper_only_is_exposed_in_form_defaults():
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    form, defaults = plugin.get_form()
+    assert defaults["whisper_only"] is False
+    encoded = json.dumps(form, ensure_ascii=False)
+    assert '"model": "whisper_only"' in encoded
+    assert "仅生成字幕（不翻译）" in encoded

@@ -59,7 +59,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
     # 主题色
     plugin_color = "#2C4F7E"
     # 插件版本
-    plugin_version = "3.8.2"
+    plugin_version = "3.8.3"
     # 插件作者
     plugin_author = "ifsherlock"
     # 作者主页
@@ -88,6 +88,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
     _path_list = None
     _file_size = None
     _translate_zh = None
+    _whisper_only = False
     _ai_prompt_system = None
     _ai_prompt_user = None
     _subtitle_naming_template = ""
@@ -164,6 +165,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
         self._max_segment_duration = float(config.get('max_segment_duration')) if config.get('max_segment_duration') else 8.0
         self._max_segment_chars = int(config.get('max_segment_chars')) if config.get('max_segment_chars') else 50
         self._translate_zh = config.get('translate_zh', False)
+        self._whisper_only = normalize_bool(config.get('whisper_only', False), default=False)
         self._ai_prompt_system = config.get('ai_prompt_system', '') or ''
         self._ai_prompt_user = config.get('ai_prompt_user', '') or ''
         self._subtitle_naming_template = config.get('subtitle_naming_template', '') or ''
@@ -183,8 +185,15 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
             self._openai_fallback_enabled,
         ):
             self.update_config(config)
+        self._enable_batch = config.get('enable_batch', True)
+        self._batch_size = int(config.get('batch_size')) if config.get('batch_size') else 20
+        self._parallel_workers = int(config.get('parallel_workers')) if config.get('parallel_workers') else 10
+        self._context_window = int(config.get('context_window')) if config.get('context_window') else 5
+        self._max_retries = int(config.get('max_retries')) if config.get('max_retries') else 3
+        self._enable_merge = config.get('enable_merge', False)
+        self._subtitle_output_mode = config.get('subtitle_output_mode', 'bilingual')
         self._openai = None
-        if self._translate_zh:
+        if self._translation_enabled():
             configured_endpoints = configured_openai_endpoints(self._openai_endpoints)
             if not configured_endpoints:
                 logger.error("翻译依赖于 AI API，请至少配置一个已启用且包含 URL、密钥和模型的端点")
@@ -202,13 +211,6 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 self._openai_active_endpoint,
                 self._openai_fallback_enabled,
             )
-            self._enable_batch = config.get('enable_batch', True)
-            self._batch_size = int(config.get('batch_size')) if config.get('batch_size') else 20
-            self._parallel_workers = int(config.get('parallel_workers')) if config.get('parallel_workers') else 10
-            self._context_window = int(config.get('context_window')) if config.get('context_window') else 5
-            self._max_retries = int(config.get('max_retries')) if config.get('max_retries') else 3
-            self._enable_merge = config.get('enable_merge', False)
-            self._subtitle_output_mode = config.get('subtitle_output_mode', 'bilingual')
 
         if self._clear_history:
             config['clear_history'] = False
@@ -218,7 +220,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
         if self._enabled:
             logger.info("AI生成字幕服务已启动")
             # asr 配置检查
-            if self._enable_asr and not self.__check_asr():
+            if (self._enable_asr or self._whisper_only) and not self.__check_asr():
                 return
 
             if not self._running:
@@ -280,7 +282,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 self._normalize_text,
                 self._normalize_overwrite_policy,
                 self.__get_video_prefer_subtitle,
-                lambda: bool(self._translate_zh),
+                lambda: self._translation_enabled(),
                 lambda: self._translate_preference,
                 Ffmpeg,
                 get_naming_template=lambda: getattr(self, "_subtitle_naming_template", "") or "",
@@ -328,7 +330,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 lambda: self._stats,
                 lambda: self._subtitle_output_mode,
                 self._set_subtitle_output_mode,
-                lambda: bool(self._skip_chinese),
+                lambda: self._skip_chinese_translation_enabled(),
                 lambda: bool(self._enable_batch),
                 lambda: self._batch_size,
                 lambda: self._parallel_workers,

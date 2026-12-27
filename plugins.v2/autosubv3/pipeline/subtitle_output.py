@@ -147,6 +147,69 @@ class SubtitleOutputService:
         return f"{file_path}.{cls.subtitle_lang_suffix(source_lang, output_mode)}.ai.srt"
 
     @staticmethod
+    def original_lang_suffix(source_lang: Any) -> str:
+        raw = str(source_lang or "").strip().lower().replace("_", "-")
+        primary = raw.split("-")[0]
+        aliases = {
+            "zh": "chi",
+            "zho": "chi",
+            "chi": "chi",
+            "cmn": "chi",
+            "cn": "chi",
+            "en": "eng",
+            "eng": "eng",
+            "ja": "jpn",
+            "jp": "jpn",
+            "jpn": "jpn",
+            "ko": "kor",
+            "kr": "kor",
+            "kor": "kor",
+        }
+        if primary in aliases:
+            return aliases[primary]
+        for candidate in (raw, primary):
+            if not candidate:
+                continue
+            try:
+                converted = iso639.to_iso639_2(candidate)
+            except Exception:
+                converted = ""
+            if converted:
+                return str(converted).lower()
+        return primary[:3] or "und"
+
+    def prepare_original_output_path(self, file_path: str, source_lang: Any) -> Path:
+        suffix = self.original_lang_suffix(source_lang)
+        return Path(f"{file_path}.{suffix}.srt")
+
+    def finalize_original_subtitle(
+        self,
+        file_path: str,
+        source_subtitle: str,
+        source_lang: Any,
+        resolved_source: Any,
+    ) -> Path:
+        source_path = Path(str(source_subtitle))
+        if str(resolved_source or "") in (
+            ResolvedSource.LOCAL_EXTERNAL.value,
+            ResolvedSource.MATCHED_EXTERNAL.value,
+        ):
+            return source_path
+        target_path = self.prepare_original_output_path(file_path, source_lang)
+        try:
+            if source_path.resolve() == target_path.resolve():
+                return target_path
+        except OSError:
+            pass
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            target_path.unlink()
+        except FileNotFoundError:
+            pass
+        shutil.move(str(source_path), str(target_path))
+        return target_path
+
+    @staticmethod
     def variant_for_source(resolved_source: Any) -> str:
         return {
             ResolvedSource.ASR.value: "aiasr",

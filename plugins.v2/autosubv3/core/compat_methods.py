@@ -51,6 +51,12 @@ class AutoSubv3CompatMixin:
     def _set_subtitle_output_mode(self, value: str):
         self._subtitle_output_mode = value
 
+    def _translation_enabled(self) -> bool:
+        return bool(getattr(self, "_translate_zh", False)) and not bool(getattr(self, "_whisper_only", False))
+
+    def _skip_chinese_translation_enabled(self) -> bool:
+        return bool(getattr(self, "_skip_chinese", False)) and not bool(getattr(self, "_whisper_only", False))
+
     @staticmethod
     def _normalize_text(value: Any) -> str:
         return normalize_text(value)
@@ -568,7 +574,7 @@ class AutoSubv3CompatMixin:
             audio_lang,
             audio_file,
             video_file,
-            skip_chinese=bool(self._skip_chinese),
+            skip_chinese=self._skip_chinese_translation_enabled(),
         )
 
     def _AutoSubv3__generate_subtitle(
@@ -729,7 +735,7 @@ class AutoSubv3CompatMixin:
             audio_lang,
             Ffmpeg,
             SystemUtils.copy,
-            skip_chinese=bool(self._skip_chinese),
+            skip_chinese=self._skip_chinese_translation_enabled(),
         )
         if ret == "skip_chinese":
             logger.info(f"视频识别为中文且已开启中文视频不翻译，跳过字幕生成：{video_file}")

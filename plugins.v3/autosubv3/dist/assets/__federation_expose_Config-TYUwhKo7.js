@@ -531,6 +531,7 @@ const defaultConfig = {
   file_size: '10',
   translate_preference: 'english_first',
   translate_zh: true,
+  whisper_only: false,
   enable_asr: true,
   auto_detect_language: false,
   skip_chinese: false,
@@ -703,7 +704,7 @@ return (_ctx, _cache) => {
       color: "transparent"
     }, {
       default: _withCtx(() => [
-        _cache[36] || (_cache[36] = _createElementVNode("div", { class: "text-subtitle-1 ms-3 text-truncate" }, "AI 字幕生成配置", -1)),
+        _cache[37] || (_cache[37] = _createElementVNode("div", { class: "text-subtitle-1 ms-3 text-truncate" }, "AI 字幕生成配置", -1)),
         _createVNode(_component_VSpacer),
         _createVNode(_component_VBtn, {
           icon: "mdi-format-list-bulleted",
@@ -743,7 +744,7 @@ return (_ctx, _cache) => {
           value: "basic",
           "prepend-icon": "mdi-tune-variant"
         }, {
-          default: _withCtx(() => [...(_cache[37] || (_cache[37] = [
+          default: _withCtx(() => [...(_cache[38] || (_cache[38] = [
             _createTextVNode("基础设置", -1)
           ]))]),
           _: 1
@@ -752,7 +753,7 @@ return (_ctx, _cache) => {
           value: "api",
           "prepend-icon": "mdi-api"
         }, {
-          default: _withCtx(() => [...(_cache[38] || (_cache[38] = [
+          default: _withCtx(() => [...(_cache[39] || (_cache[39] = [
             _createTextVNode("AI API", -1)
           ]))]),
           _: 1
@@ -761,7 +762,7 @@ return (_ctx, _cache) => {
           value: "prompt",
           "prepend-icon": "mdi-text-box-edit-outline"
         }, {
-          default: _withCtx(() => [...(_cache[39] || (_cache[39] = [
+          default: _withCtx(() => [...(_cache[40] || (_cache[40] = [
             _createTextVNode("提示词", -1)
           ]))]),
           _: 1
@@ -783,13 +784,13 @@ return (_ctx, _cache) => {
         : _createCommentVNode("", true),
       _createVNode(_component_VWindow, {
         modelValue: activeTab.value,
-        "onUpdate:modelValue": _cache[33] || (_cache[33] = $event => ((activeTab).value = $event))
+        "onUpdate:modelValue": _cache[34] || (_cache[34] = $event => ((activeTab).value = $event))
       }, {
         default: _withCtx(() => [
           _createVNode(_component_VWindowItem, { value: "basic" }, {
             default: _withCtx(() => [
               _createElementVNode("section", _hoisted_3, [
-                _cache[40] || (_cache[40] = _createElementVNode("div", { class: "section-title" }, "基础设置", -1)),
+                _cache[41] || (_cache[41] = _createElementVNode("div", { class: "section-title" }, "基础设置", -1)),
                 _createVNode(_component_VRow, null, {
                   default: _withCtx(() => [
                     _createVNode(_component_VCol, {
@@ -930,10 +931,27 @@ return (_ctx, _cache) => {
                     })
                   ]),
                   _: 1
+                }),
+                _createVNode(_component_VRow, null, {
+                  default: _withCtx(() => [
+                    _createVNode(_component_VCol, { cols: "12" }, {
+                      default: _withCtx(() => [
+                        _createVNode(_component_VSwitch, {
+                          modelValue: config.whisper_only,
+                          "onUpdate:modelValue": _cache[12] || (_cache[12] = $event => ((config.whisper_only) = $event)),
+                          label: "仅生成字幕（不翻译）",
+                          hint: "只生成原语言字幕，不调用 AI 翻译；开启后无需配置 AI API，中文视频也会正常生成字幕而不会跳过",
+                          "persistent-hint": ""
+                        }, null, 8, ["modelValue"])
+                      ]),
+                      _: 1
+                    })
+                  ]),
+                  _: 1
                 })
               ]),
               _createElementVNode("section", _hoisted_4, [
-                _cache[41] || (_cache[41] = _createElementVNode("div", { class: "section-title" }, "翻译参数", -1)),
+                _cache[42] || (_cache[42] = _createElementVNode("div", { class: "section-title" }, "翻译参数", -1)),
                 _createVNode(_component_VRow, null, {
                   default: _withCtx(() => [
                     _createVNode(_component_VCol, {
@@ -944,7 +962,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.context_window,
-                          "onUpdate:modelValue": _cache[12] || (_cache[12] = $event => ((config.context_window) = $event)),
+                          "onUpdate:modelValue": _cache[13] || (_cache[13] = $event => ((config.context_window) = $event)),
                           label: "上下文窗口大小",
                           placeholder: "5"
                         }, null, 8, ["modelValue"])
@@ -959,7 +977,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.max_retries,
-                          "onUpdate:modelValue": _cache[13] || (_cache[13] = $event => ((config.max_retries) = $event)),
+                          "onUpdate:modelValue": _cache[14] || (_cache[14] = $event => ((config.max_retries) = $event)),
                           label: "LLM 请求重试次数",
                           placeholder: "3"
                         }, null, 8, ["modelValue"])
@@ -973,7 +991,7 @@ return (_ctx, _cache) => {
                       default: _withCtx(() => [
                         _createVNode(_component_VSwitch, {
                           modelValue: config.enable_batch,
-                          "onUpdate:modelValue": _cache[14] || (_cache[14] = $event => ((config.enable_batch) = $event)),
+                          "onUpdate:modelValue": _cache[15] || (_cache[15] = $event => ((config.enable_batch) = $event)),
                           label: "启用批量翻译",
                           "hide-details": ""
                         }, null, 8, ["modelValue"])
@@ -993,7 +1011,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.batch_size,
-                          "onUpdate:modelValue": _cache[15] || (_cache[15] = $event => ((config.batch_size) = $event)),
+                          "onUpdate:modelValue": _cache[16] || (_cache[16] = $event => ((config.batch_size) = $event)),
                           label: "每批翻译行数",
                           placeholder: "20（建议不超过30）"
                         }, null, 8, ["modelValue"])
@@ -1008,7 +1026,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.parallel_workers,
-                          "onUpdate:modelValue": _cache[16] || (_cache[16] = $event => ((config.parallel_workers) = $event)),
+                          "onUpdate:modelValue": _cache[17] || (_cache[17] = $event => ((config.parallel_workers) = $event)),
                           label: "并发线程数",
                           placeholder: "10"
                         }, null, 8, ["modelValue"])
@@ -1020,7 +1038,7 @@ return (_ctx, _cache) => {
                 })
               ]),
               _createElementVNode("section", _hoisted_5, [
-                _cache[42] || (_cache[42] = _createElementVNode("div", { class: "section-title" }, "Whisper 与输出", -1)),
+                _cache[43] || (_cache[43] = _createElementVNode("div", { class: "section-title" }, "Whisper 与输出", -1)),
                 _createVNode(_component_VRow, null, {
                   default: _withCtx(() => [
                     _createVNode(_component_VCol, {
@@ -1031,7 +1049,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VSelect, {
                           "mobile-layout": false,
                           modelValue: config.faster_whisper_model,
-                          "onUpdate:modelValue": _cache[17] || (_cache[17] = $event => ((config.faster_whisper_model) = $event)),
+                          "onUpdate:modelValue": _cache[18] || (_cache[18] = $event => ((config.faster_whisper_model) = $event)),
                           items: whisperModels,
                           label: "Whisper 模型",
                           hint: "模型越大效果越好，耗时越久",
@@ -1048,7 +1066,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VSelect, {
                           "mobile-layout": false,
                           modelValue: config.subtitle_output_mode,
-                          "onUpdate:modelValue": _cache[18] || (_cache[18] = $event => ((config.subtitle_output_mode) = $event)),
+                          "onUpdate:modelValue": _cache[19] || (_cache[19] = $event => ((config.subtitle_output_mode) = $event)),
                           items: outputModes,
                           label: "字幕输出模式"
                         }, null, 8, ["modelValue"])
@@ -1068,7 +1086,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.subtitle_naming_template,
-                          "onUpdate:modelValue": _cache[19] || (_cache[19] = $event => ((config.subtitle_naming_template) = $event)),
+                          "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => ((config.subtitle_naming_template) = $event)),
                           label: "自定义翻译字幕文件名（Jinja2，留空使用默认）",
                           placeholder: "Emby 示例：{{ stem }}.Chinese (AI).srt 或 {{ stem }}.ChineseEnglish.srt",
                           hint: "模板渲染结果为最终字幕文件名；不写 .srt 时自动补全，非法路径字符会被替换。留空沿用默认：文件名.语言后缀.变体.srt",
@@ -1084,7 +1102,7 @@ return (_ctx, _cache) => {
                       default: _withCtx(() => [
                         _createVNode(_component_VSwitch, {
                           modelValue: config.keep_temp_subtitle,
-                          "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => ((config.keep_temp_subtitle) = $event)),
+                          "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => ((config.keep_temp_subtitle) = $event)),
                           label: "保留临时原语言字幕",
                           hint: "关闭后翻译完成会删除 ASR/内嵌提取生成的原文字幕（如 xxx.en.srt）；用户自备的外挂字幕不受影响",
                           "persistent-hint": ""
@@ -1095,7 +1113,7 @@ return (_ctx, _cache) => {
                   ]),
                   _: 1
                 }),
-                _cache[43] || (_cache[43] = _createElementVNode("details", { class: "prompt-vars naming-vars" }, [
+                _cache[44] || (_cache[44] = _createElementVNode("details", { class: "prompt-vars naming-vars" }, [
                   _createElementVNode("summary", null, "查看字幕命名变量与 Emby 命名示例"),
                   _createElementVNode("div", { class: "prompt-vars-group" }, "常用示例（模板留空时仍为旧命名：视频名.chi&eng.ai.srt）"),
                   _createElementVNode("table", null, [
@@ -1234,7 +1252,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.max_segment_duration,
-                          "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => ((config.max_segment_duration) = $event)),
+                          "onUpdate:modelValue": _cache[22] || (_cache[22] = $event => ((config.max_segment_duration) = $event)),
                           label: "每段字幕最大时长（秒）",
                           placeholder: "8"
                         }, null, 8, ["modelValue"])
@@ -1249,7 +1267,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.max_segment_chars,
-                          "onUpdate:modelValue": _cache[22] || (_cache[22] = $event => ((config.max_segment_chars) = $event)),
+                          "onUpdate:modelValue": _cache[23] || (_cache[23] = $event => ((config.max_segment_chars) = $event)),
                           label: "每段字幕最大字符数",
                           placeholder: "50"
                         }, null, 8, ["modelValue"])
@@ -1264,7 +1282,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextField, {
                           "mobile-layout": false,
                           modelValue: config.file_size,
-                          "onUpdate:modelValue": _cache[23] || (_cache[23] = $event => ((config.file_size) = $event)),
+                          "onUpdate:modelValue": _cache[24] || (_cache[24] = $event => ((config.file_size) = $event)),
                           label: "文件最小大小（MB）",
                           placeholder: "10"
                         }, null, 8, ["modelValue"])
@@ -1284,7 +1302,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VSelect, {
                           "mobile-layout": false,
                           modelValue: config.translate_preference,
-                          "onUpdate:modelValue": _cache[24] || (_cache[24] = $event => ((config.translate_preference) = $event)),
+                          "onUpdate:modelValue": _cache[25] || (_cache[25] = $event => ((config.translate_preference) = $event)),
                           items: preferences,
                           label: "字幕源语言偏好"
                         }, null, 8, ["modelValue"])
@@ -1298,7 +1316,7 @@ return (_ctx, _cache) => {
                       default: _withCtx(() => [
                         _createVNode(_component_VSwitch, {
                           modelValue: config.auto_detect_language,
-                          "onUpdate:modelValue": _cache[25] || (_cache[25] = $event => ((config.auto_detect_language) = $event)),
+                          "onUpdate:modelValue": _cache[26] || (_cache[26] = $event => ((config.auto_detect_language) = $event)),
                           label: "自动检测语言",
                           "hide-details": ""
                         }, null, 8, ["modelValue"])
@@ -1312,7 +1330,7 @@ return (_ctx, _cache) => {
                       default: _withCtx(() => [
                         _createVNode(_component_VSwitch, {
                           modelValue: config.proxy,
-                          "onUpdate:modelValue": _cache[26] || (_cache[26] = $event => ((config.proxy) = $event)),
+                          "onUpdate:modelValue": _cache[27] || (_cache[27] = $event => ((config.proxy) = $event)),
                           label: "使用代理下载模型",
                           "hide-details": ""
                         }, null, 8, ["modelValue"])
@@ -1324,7 +1342,7 @@ return (_ctx, _cache) => {
                 })
               ]),
               _createElementVNode("section", _hoisted_6, [
-                _cache[44] || (_cache[44] = _createElementVNode("div", { class: "section-title" }, "路径", -1)),
+                _cache[45] || (_cache[45] = _createElementVNode("div", { class: "section-title" }, "路径", -1)),
                 _createVNode(_component_VRow, null, {
                   default: _withCtx(() => [
                     _createVNode(_component_VCol, { cols: "12" }, {
@@ -1332,7 +1350,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextarea, {
                           "mobile-layout": false,
                           modelValue: config.path_whitelist,
-                          "onUpdate:modelValue": _cache[27] || (_cache[27] = $event => ((config.path_whitelist) = $event)),
+                          "onUpdate:modelValue": _cache[28] || (_cache[28] = $event => ((config.path_whitelist) = $event)),
                           label: "监控路径（每行一个）",
                           rows: 3,
                           placeholder: "/mnt/media/movies\n/downloads",
@@ -1347,7 +1365,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextarea, {
                           "mobile-layout": false,
                           modelValue: config.path_list,
-                          "onUpdate:modelValue": _cache[28] || (_cache[28] = $event => ((config.path_list) = $event)),
+                          "onUpdate:modelValue": _cache[29] || (_cache[29] = $event => ((config.path_list) = $event)),
                           label: "媒体路径（手动执行时使用）",
                           rows: 3,
                           placeholder: "绝对路径，每行一个，支持文件和文件夹"
@@ -1371,8 +1389,8 @@ return (_ctx, _cache) => {
                 "active-endpoint": config.openai_active_endpoint,
                 "fallback-enabled": config.openai_fallback_enabled,
                 "onUpdate:endpoints": updateEndpoints,
-                "onUpdate:activeEndpoint": _cache[29] || (_cache[29] = $event => (config.openai_active_endpoint = $event)),
-                "onUpdate:fallbackEnabled": _cache[30] || (_cache[30] = $event => (config.openai_fallback_enabled = $event))
+                "onUpdate:activeEndpoint": _cache[30] || (_cache[30] = $event => (config.openai_active_endpoint = $event)),
+                "onUpdate:fallbackEnabled": _cache[31] || (_cache[31] = $event => (config.openai_fallback_enabled = $event))
               }, null, 8, ["api", "plugin-base", "endpoints", "active-endpoint", "fallback-enabled"])
             ]),
             _: 1
@@ -1380,14 +1398,14 @@ return (_ctx, _cache) => {
           _createVNode(_component_VWindowItem, { value: "prompt" }, {
             default: _withCtx(() => [
               _createElementVNode("section", _hoisted_7, [
-                _cache[46] || (_cache[46] = _createElementVNode("div", { class: "section-title" }, "自定义翻译提示词（Jinja2 模板）", -1)),
+                _cache[47] || (_cache[47] = _createElementVNode("div", { class: "section-title" }, "自定义翻译提示词（Jinja2 模板）", -1)),
                 _createVNode(_component_VAlert, {
                   type: "info",
                   variant: "tonal",
                   density: "compact",
                   class: "mb-4"
                 }, {
-                  default: _withCtx(() => [...(_cache[45] || (_cache[45] = [
+                  default: _withCtx(() => [...(_cache[46] || (_cache[46] = [
                     _createElementVNode("div", null, "留空即使用内置提示词。两个输入框均支持 Jinja2 语法（如 {% if year %}（{{ year }}）{% endif %}），可使用下方“视频信息”与“字幕/请求信息”中的变量；模板语法或渲染错误时会记录错误日志并自动回退内置提示词。", -1)
                   ]))]),
                   _: 1
@@ -1399,7 +1417,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextarea, {
                           "mobile-layout": false,
                           modelValue: config.ai_prompt_system,
-                          "onUpdate:modelValue": _cache[31] || (_cache[31] = $event => ((config.ai_prompt_system) = $event)),
+                          "onUpdate:modelValue": _cache[32] || (_cache[32] = $event => ((config.ai_prompt_system) = $event)),
                           label: "自定义系统提示词（Jinja2，留空使用内置默认）",
                           rows: 8,
                           placeholder: "例如：你是一位专业的影视字幕翻译，正在翻译《{{ title }}》{% if year %}（{{ year }}）{% endif %}……",
@@ -1414,7 +1432,7 @@ return (_ctx, _cache) => {
                         _createVNode(_component_VTextarea, {
                           "mobile-layout": false,
                           modelValue: config.ai_prompt_user,
-                          "onUpdate:modelValue": _cache[32] || (_cache[32] = $event => ((config.ai_prompt_user) = $event)),
+                          "onUpdate:modelValue": _cache[33] || (_cache[33] = $event => ((config.ai_prompt_user) = $event)),
                           label: "自定义用户提示词（Jinja2，可选；留空自动附带字幕数据）",
                           rows: 6,
                           placeholder: "单条：请翻译：\n{{ text }}\n批量：输入：\n{{ items_json }}",
@@ -1428,11 +1446,11 @@ return (_ctx, _cache) => {
                   _: 1
                 })
               ]),
-              _cache[47] || (_cache[47] = _createElementVNode("section", { class: "config-section" }, [
+              _cache[48] || (_cache[48] = _createElementVNode("section", { class: "config-section" }, [
                 _createElementVNode("div", { class: "section-title" }, "示例：带影片背景的系统提示词"),
                 _createElementVNode("pre", { class: "prompt-example" }, "你是一位专业的影视字幕翻译，正在翻译《{{ title }}》{% if year %}（{{ year }}）{% endif %}{% if season %} 第 {{ season }} 季{% endif %}{% if episode %} 第 {{ episode }} 集{% endif %}。\n{% if overview %}剧情简介：{{ overview }}\n{% endif %}请严格遵循以下规则：\n1. 将原文精准翻译为简体中文，保持原意；\n2. 使用自然的口语化表达，符合中文观影习惯；\n3. 结合上下文语境，人物称谓、专业术语、情感语气保持连贯；\n4. 只输出译文，不要输出开场白、解释说明或总结。")
               ], -1)),
-              _cache[48] || (_cache[48] = _createElementVNode("section", { class: "config-section" }, [
+              _cache[49] || (_cache[49] = _createElementVNode("section", { class: "config-section" }, [
                 _createElementVNode("details", { class: "prompt-vars" }, [
                   _createElementVNode("summary", null, "查看可用变量说明"),
                   _createElementVNode("div", { class: "prompt-vars-group" }, "视频信息（来自入库事件媒体库元数据或文件名解析）"),
@@ -1679,9 +1697,9 @@ return (_ctx, _cache) => {
         _createVNode(_component_VBtn, {
           variant: "text",
           "prepend-icon": "mdi-format-list-bulleted",
-          onClick: _cache[34] || (_cache[34] = $event => (emit('switch')))
+          onClick: _cache[35] || (_cache[35] = $event => (emit('switch')))
         }, {
-          default: _withCtx(() => [...(_cache[49] || (_cache[49] = [
+          default: _withCtx(() => [...(_cache[50] || (_cache[50] = [
             _createTextVNode("查看任务", -1)
           ]))]),
           _: 1
@@ -1689,9 +1707,9 @@ return (_ctx, _cache) => {
         _createVNode(_component_VSpacer),
         _createVNode(_component_VBtn, {
           variant: "text",
-          onClick: _cache[35] || (_cache[35] = $event => (emit('close')))
+          onClick: _cache[36] || (_cache[36] = $event => (emit('close')))
         }, {
-          default: _withCtx(() => [...(_cache[50] || (_cache[50] = [
+          default: _withCtx(() => [...(_cache[51] || (_cache[51] = [
             _createTextVNode("关闭", -1)
           ]))]),
           _: 1
@@ -1702,7 +1720,7 @@ return (_ctx, _cache) => {
           loading: saving.value,
           onClick: save
         }, {
-          default: _withCtx(() => [...(_cache[51] || (_cache[51] = [
+          default: _withCtx(() => [...(_cache[52] || (_cache[52] = [
             _createTextVNode("保存", -1)
           ]))]),
           _: 1
@@ -1714,6 +1732,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-5eb01a32"]]);
+const Config = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-37aaf3e7"]]);
 
 export { Config as default };

@@ -32,6 +32,7 @@ const defaultConfig = {
   file_size: '10',
   translate_preference: 'english_first',
   translate_zh: true,
+  whisper_only: false,
   enable_asr: true,
   auto_detect_language: false,
   skip_chinese: false,
@@ -244,6 +245,16 @@ function save() {
           </VCol>
           <VCol cols="12" md="3">
             <VSwitch v-model="config.enable_asr" label="允许 ASR 生成字幕" hide-details />
+          </VCol>
+        </VRow>
+        <VRow>
+          <VCol cols="12">
+            <VSwitch
+              v-model="config.whisper_only"
+              label="仅生成字幕（不翻译）"
+              hint="只生成原语言字幕，不调用 AI 翻译；开启后无需配置 AI API，中文视频也会正常生成字幕而不会跳过"
+              persistent-hint
+            />
           </VCol>
         </VRow>
           </section>
