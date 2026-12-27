@@ -442,7 +442,11 @@ export function useOnlineSubtitles({
         ? await waitForOnlineDownload(api, started.download_task_id, downloadSeq)
         : response
       if (downloadSeq !== onlineDownloadSeq) return
-      openOnlinePreview(unwrapResponse(preview) || {}, preview?.message || '已下载在线字幕并生成匹配预览')
+      const previewData = unwrapResponse(preview) || {}
+      if (!Array.isArray(previewData.items) || !previewData.items.length) {
+        throw new Error('在线字幕已下载，但没有生成可写入的匹配预览，请检查字幕文件或稍后重试')
+      }
+      openOnlinePreview(previewData, preview?.message || '已下载在线字幕并生成匹配预览')
       onlineDialog.value = false
     } catch (err) {
       if (downloadSeq !== onlineDownloadSeq) return
