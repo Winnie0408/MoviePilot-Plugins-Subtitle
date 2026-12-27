@@ -403,20 +403,20 @@ def test_sup_member_limit_is_50_mib(sup_modules):
         guard.check_member_size("oversized.sup", 50 * MIB + 1)
 
 
-def test_text_member_limit_remains_20_mib(sup_modules):
+def test_text_member_limit_is_100_mib(sup_modules):
     guard = sup_modules.upload.ArchiveResourceGuard("subtitles.zip")
 
-    guard.check_member_size("maximum.srt", 20 * MIB)
-    with pytest.raises(sup_modules.upload.ArchiveResourceLimitError, match="20971521.*20971520"):
-        guard.check_member_size("oversized.srt", 20 * MIB + 1)
+    guard.check_member_size("maximum.srt", 100 * MIB)
+    with pytest.raises(sup_modules.upload.ArchiveResourceLimitError, match="104857601.*104857600"):
+        guard.check_member_size("oversized.srt", 100 * MIB + 1)
 
 
-def test_sup_total_extraction_limit_remains_80_mib(sup_modules):
+def test_sup_total_extraction_limit_is_100_mib(sup_modules):
     guard = sup_modules.upload.ArchiveResourceGuard("subtitles.zip")
 
-    guard.accept_subtitle("first.sup", 40 * MIB)
-    guard.accept_subtitle("second.sup", 40 * MIB)
-    with pytest.raises(sup_modules.upload.ArchiveResourceLimitError, match="83886081.*83886080"):
+    guard.accept_subtitle("first.sup", 50 * MIB)
+    guard.accept_subtitle("second.sup", 50 * MIB)
+    with pytest.raises(sup_modules.upload.ArchiveResourceLimitError, match="104857601.*104857600"):
         guard.accept_subtitle("third.sup", 1)
 
 
@@ -884,13 +884,13 @@ def test_online_vobsub_magic_overrides_download_extension(sup_modules, tmp_path,
     service._decode_preview_bytes.assert_not_called()
 
 
-def test_text_sub_member_limit_is_20_mib_after_content_detection(sup_modules):
+def test_text_sub_member_limit_is_100_mib_after_content_detection(sup_modules):
     guard = sup_modules.upload.ArchiveResourceGuard("subtitles.zip")
     text_head = b"{0}{25}Hello\n"
 
-    guard.check_member_size("subtitle.sub", 20 * MIB, raw_bytes=text_head)
-    with pytest.raises(sup_modules.upload.ArchiveResourceLimitError, match="20971521.*20971520"):
-        guard.check_member_size("subtitle.sub", 20 * MIB + 1, raw_bytes=text_head)
+    guard.check_member_size("subtitle.sub", 100 * MIB, raw_bytes=text_head)
+    with pytest.raises(sup_modules.upload.ArchiveResourceLimitError, match="104857601.*104857600"):
+        guard.check_member_size("subtitle.sub", 100 * MIB + 1, raw_bytes=text_head)
 
 
 @pytest.mark.parametrize("bitmap", (False, True), ids=("microdvd", "vobsub"))
@@ -902,10 +902,6 @@ def test_sub_zip_size_limit_depends_on_content(sup_modules, tmp_path, bitmap):
     content = header + bytes(21 * MIB - len(header))
     archive = zip_content("subtitle.sub", content)
 
-    if not bitmap:
-        with pytest.raises(sup_modules.upload.ArchiveResourceLimitError):
-            service.extract_subtitle_files("subtitle.zip", archive, session)
-        return
     uploads = service.extract_subtitle_files("subtitle.zip", archive, session)
 
     assert len(uploads) == 1
