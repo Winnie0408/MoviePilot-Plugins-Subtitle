@@ -79,10 +79,12 @@ class GenerationPipeline:
             if linked_force_generate:
                 self._logger.info(f"[Step 4] 联动强制生成：跳过已有外挂/内嵌字幕检查 source={source.value if isinstance(source, TaskSource) else source}")
             self._logger.info("[Step 5] 生成字幕")
+            effective_enable_asr = bool(plugin._effective_option("_enable_asr", False))
+            effective_whisper_only = bool(plugin._effective_option("_whisper_only", False))
             ret, lang, gen_sub_path = plugin._AutoSubv3__generate_subtitle(
                 video_file,
                 file_path,
-                plugin._enable_asr or bool(getattr(plugin, "_whisper_only", False)),
+                effective_enable_asr or effective_whisper_only,
                 source_subtitle_path=source_subtitle_path,
                 source_subtitle_lang=source_subtitle_lang,
                 source_policy=source_policy,
@@ -130,10 +132,11 @@ class GenerationPipeline:
             original_output_path = ""
             if plugin._translation_enabled():
                 self._logger.info("开始翻译字幕为中文 ...")
+                effective_output_mode = plugin._effective_option("_subtitle_output_mode", "bilingual")
                 translated_subtitle, output_variant = plugin._prepare_output_path(
                     file_path,
                     lang,
-                    plugin._subtitle_output_mode,
+                    effective_output_mode,
                     resolved_source,
                     overwrite_policy,
                     inherited_variant=output_variant,
@@ -160,7 +163,7 @@ class GenerationPipeline:
                     lang,
                     gen_sub_path,
                     translated_subtitle,
-                    output_mode=plugin._subtitle_output_mode,
+                    output_mode=effective_output_mode,
                     video_file=video_file,
                 )
                 plugin._raise_if_task_cancelled()
@@ -169,7 +172,7 @@ class GenerationPipeline:
                     plugin._current_processing_task.output_path = translated_subtitle
                     plugin._current_processing_task.output_variant = output_variant
                 translated_to_zh = True
-                if not bool(getattr(plugin, "_keep_temp_subtitle", True)):
+                if not bool(plugin._effective_option("_keep_temp_subtitle", True)):
                     plugin._cleanup_temp_source_subtitle(gen_sub_path, translated_subtitle, resolved_source, video_file=video_file)
             else:
                 self._logger.info("不执行翻译，仅输出原语言字幕")

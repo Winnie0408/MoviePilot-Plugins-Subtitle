@@ -55,6 +55,7 @@ export function useAiTasks({
   const aiTaskLoadToken = ref(0)
   const aiRestartSourcePolicy = ref('reuse')
   const aiRestartSubtitlePath = ref('')
+  const aiTaskOverrides = ref({})
   const aiSelectedTaskIds = ref([])
   const aiStatusStripRef = ref(null)
   const aiTaskData = ref(createEmptyAiTaskData())
@@ -259,6 +260,7 @@ export function useAiTasks({
   function openAiTaskDialog(target = null, options = {}) {
     aiTaskDialogTarget.value = target
     aiRestartSubtitlePath.value = ''
+    aiTaskOverrides.value = {}
     aiSelectedTaskIds.value = []
     aiTaskDialog.value = true
     const scopeTargets = Array.isArray(options.targets) && options.targets.length
@@ -314,6 +316,10 @@ export function useAiTasks({
       if (options.source_policy) payload.source_policy = options.source_policy
       if (options.source_subtitle_path) payload.source_subtitle_path = options.source_subtitle_path
       if (options.overwrite_policy) payload.overwrite_policy = options.overwrite_policy
+      const taskOverrides = options.task_overrides !== undefined ? options.task_overrides : aiTaskOverrides.value
+      if (taskOverrides && Object.keys(taskOverrides).length) {
+        payload.task_overrides = { ...taskOverrides }
+      }
       const response = await pluginApi.value.aiSubmit(payload)
       const data = unwrapResponse(response) || {}
       if (data.tasks) {
@@ -380,10 +386,10 @@ export function useAiTasks({
 
   async function regenerateSingleAiTask(task) {
     if (!isAiTaskAllowed(task)) return
-    await regenerateAiTasksByIds([task.task_id])
+    await regenerateAiTasksByIds([task.task_id], { inheritTaskOverridesWhenEmpty: true })
   }
 
-  async function regenerateAiTasksByIds(taskIds = []) {
+  async function regenerateAiTasksByIds(taskIds = [], options = {}) {
     const scopeTargets = aiTaskDialogTarget.value
       ? [aiTaskDialogTarget.value]
       : (aiTaskScopeTargets.value.length ? aiTaskScopeTargets.value : visibleTargets.value)
@@ -407,11 +413,13 @@ export function useAiTasks({
     const overwritePolicy = hasExistingTasks
       ? (sourcePolicy === 'reuse' ? 'backup_replace' : 'new_variant')
       : (sourcePolicy === 'auto' ? 'skip' : 'new_variant')
+    const taskOverrides = { ...aiTaskOverrides.value }
     if (!hasExistingTasks) {
       await submitAiForTargetsWithOptions(usableTargets, {
         source_policy: sourcePolicy,
         source_subtitle_path: sourcePolicy === 'matched_external' ? aiRestartSubtitlePath.value : '',
         overwrite_policy: overwritePolicy,
+        task_overrides: taskOverrides,
       })
       return
     }
@@ -419,14 +427,18 @@ export function useAiTasks({
     error.value = ''
     message.value = ''
     try {
-      const response = await pluginApi.value.aiRestart({
+      const restartPayload = {
         target_ids: usableTargets.map(item => item.id),
         task_ids: taskIds,
         locked_target_ids: lockedTargetPayload(),
         source_policy: sourcePolicy,
         source_subtitle_path: sourcePolicy === 'matched_external' ? aiRestartSubtitlePath.value : '',
         overwrite_policy: overwritePolicy,
-      })
+      }
+      if (Object.keys(taskOverrides).length || !options.inheritTaskOverridesWhenEmpty) {
+        restartPayload.task_overrides = taskOverrides
+      }
+      const response = await pluginApi.value.aiRestart(restartPayload)
       const data = unwrapResponse(response) || {}
       if (data.tasks) {
         applyAiTaskData(data.tasks)
@@ -454,6 +466,7 @@ export function useAiTasks({
     aiTaskScopeTargets,
     aiRestartSourcePolicy,
     aiRestartSubtitlePath,
+    aiTaskOverrides,
     aiSelectedTaskIds,
     aiStatusStripRef,
     aiTaskData,

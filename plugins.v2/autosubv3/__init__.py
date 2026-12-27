@@ -59,7 +59,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
     # 主题色
     plugin_color = "#2C4F7E"
     # 插件版本
-    plugin_version = "3.8.3"
+    plugin_version = "3.9.0"
     # 插件作者
     plugin_author = "ifsherlock"
     # 作者主页
@@ -193,11 +193,8 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
         self._enable_merge = config.get('enable_merge', False)
         self._subtitle_output_mode = config.get('subtitle_output_mode', 'bilingual')
         self._openai = None
-        if self._translation_enabled():
-            configured_endpoints = configured_openai_endpoints(self._openai_endpoints)
-            if not configured_endpoints:
-                logger.error("翻译依赖于 AI API，请至少配置一个已启用且包含 URL、密钥和模型的端点")
-                return
+        configured_endpoints = configured_openai_endpoints(self._openai_endpoints)
+        if configured_endpoints:
             self._openai = OpenAiEndpointPool(
                 configured_endpoints,
                 active_id=self._openai_active_endpoint,
@@ -211,6 +208,9 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 self._openai_active_endpoint,
                 self._openai_fallback_enabled,
             )
+        elif self._translation_enabled():
+            logger.error("翻译依赖于 AI API，请至少配置一个已启用且包含 URL、密钥和模型的端点")
+            return
 
         if self._clear_history:
             config['clear_history'] = False
@@ -283,7 +283,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 self._normalize_overwrite_policy,
                 self.__get_video_prefer_subtitle,
                 lambda: self._translation_enabled(),
-                lambda: self._translate_preference,
+                lambda: self._effective_option("_translate_preference", self._translate_preference),
                 Ffmpeg,
                 get_naming_template=lambda: getattr(self, "_subtitle_naming_template", "") or "",
                 logger=logger,
@@ -299,7 +299,7 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 self._raise_if_task_cancelled,
                 self.__is_chinese_lang,
                 lambda: self._faster_whisper_model_path,
-                lambda: self._faster_whisper_model,
+                lambda: self._effective_option("_faster_whisper_model", self._faster_whisper_model),
                 lambda: bool(self._huggingface_proxy),
                 lambda: settings.PROXY,
                 lambda: self._max_segment_duration,
@@ -328,14 +328,14 @@ class AutoSubv3(AutoSubv3CompatMixin, _PluginBase):
                 self._raise_if_task_cancelled,
                 lambda: self._openai,
                 lambda: self._stats,
-                lambda: self._subtitle_output_mode,
+                lambda: self._effective_option("_subtitle_output_mode", self._subtitle_output_mode),
                 self._set_subtitle_output_mode,
                 lambda: self._skip_chinese_translation_enabled(),
-                lambda: bool(self._enable_batch),
-                lambda: self._batch_size,
-                lambda: self._parallel_workers,
-                lambda: self._context_window,
-                lambda: self._max_retries,
+                lambda: bool(self._effective_option("_enable_batch", self._enable_batch)),
+                lambda: self._effective_option("_batch_size", self._batch_size),
+                lambda: self._effective_option("_parallel_workers", self._parallel_workers),
+                lambda: self._effective_option("_context_window", self._context_window),
+                lambda: self._effective_option("_max_retries", self._max_retries),
                 lambda: self._max_translation_failure_rate,
                 prompt_builder=self._get_prompt_builder(),
             )

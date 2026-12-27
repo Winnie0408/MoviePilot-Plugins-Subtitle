@@ -22,6 +22,7 @@ const props = defineProps({
   aiStatus: { type: Object, default: () => ({}) },
   aiRestartSourcePolicy: { type: String, default: '' },
   aiRestartSourceOptions: { type: Array, default: () => [] },
+  aiTaskOverrides: { type: Object, default: () => ({}) },
   aiDialogSourceLabel: { type: String, default: '' },
   aiRestartSubtitlePath: { type: String, default: '' },
   aiRestartSubtitleOptions: { type: Array, default: () => [] },
@@ -31,10 +32,11 @@ const props = defineProps({
   aiStatusText: { type: Function, required: true },
 })
 
-defineEmits([
+const emit = defineEmits([
   'update:modelValue',
   'update:aiRestartSourcePolicy',
   'update:aiRestartSubtitlePath',
+  'update:aiTaskOverrides',
   'update:aiSelectedTaskIds',
   'cancel-dialog-ai-tasks',
   'regenerate-dialog-ai-tasks',
@@ -42,7 +44,136 @@ defineEmits([
   'regenerate-single-ai-task',
 ])
 
+const INHERIT_VALUE = '__inherit__'
+const TRANSLATE_PREFERENCE_LABELS = {
+  english_only: '仅英文',
+  english_first: '英文优先',
+  origin_first: '原音优先',
+}
+const OUTPUT_MODE_LABELS = {
+  bilingual: '双语字幕',
+  chinese_only: '纯中文字幕',
+}
+const WHISPER_MODEL_OPTIONS = [
+  { title: 'tiny', value: 'tiny' },
+  { title: 'base', value: 'base' },
+  { title: 'small', value: 'small' },
+  { title: 'medium', value: 'medium' },
+  { title: 'large-v3', value: 'large-v3' },
+  { title: 'large-v3-turbo', value: 'deepdml/faster-whisper-large-v3-turbo-ct2' },
+]
+const TRANSLATE_PREFERENCE_OPTIONS = [
+  { title: '仅英文', value: 'english_only' },
+  { title: '英文优先', value: 'english_first' },
+  { title: '原音优先', value: 'origin_first' },
+]
+const OUTPUT_MODE_OPTIONS = [
+  { title: '双语字幕（翻译+原文）', value: 'bilingual' },
+  { title: '纯中文字幕', value: 'chinese_only' },
+]
+
 const aiStatusDetail = computed(() => buildAiStatusDetail(props.aiStatus))
+const aiTaskOverrideDefaults = computed(() => props.aiStatus?.task_override_defaults || {})
+const hasTaskOverrides = computed(() => Object.keys(props.aiTaskOverrides || {}).length > 0)
+
+function boolLabel(value) {
+  return value ? '开启' : '关闭'
+}
+
+function whisperModelLabel(value) {
+  if (value === 'deepdml/faster-whisper-large-v3-turbo-ct2') return 'large-v3-turbo'
+  return value || '未设置'
+}
+
+function inheritTitle(key, formatter = boolLabel) {
+  const defaults = aiTaskOverrideDefaults.value || {}
+  if (!(key in defaults)) return '继承全局'
+  return `继承全局（当前：${formatter(defaults[key])}）`
+}
+
+function overrideItems(key, options, formatter = boolLabel) {
+  return [{ title: inheritTitle(key, formatter), value: INHERIT_VALUE }, ...options]
+}
+
+const translateZhItems = computed(() => overrideItems('translate_zh', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]))
+const skipChineseItems = computed(() => overrideItems('skip_chinese', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]))
+const whisperOnlyItems = computed(() => overrideItems('whisper_only', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]))
+const enableAsrItems = computed(() => overrideItems('enable_asr', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]))
+const autoDetectLanguageItems = computed(() => overrideItems('auto_detect_language', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]))
+const keepTempSubtitleItems = computed(() => overrideItems('keep_temp_subtitle', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]))
+const translatePreferenceItems = computed(() => overrideItems(
+  'translate_preference',
+  TRANSLATE_PREFERENCE_OPTIONS,
+  value => TRANSLATE_PREFERENCE_LABELS[value] || value || '未设置',
+))
+const whisperModelItems = computed(() => overrideItems(
+  'faster_whisper_model',
+  WHISPER_MODEL_OPTIONS,
+  whisperModelLabel,
+))
+const outputModeItems = computed(() => overrideItems(
+  'subtitle_output_mode',
+  OUTPUT_MODE_OPTIONS,
+  value => OUTPUT_MODE_LABELS[value] || value || '未设置',
+))
+
+function overrideValue(key) {
+  const overrides = props.aiTaskOverrides || {}
+  return Object.prototype.hasOwnProperty.call(overrides, key) ? overrides[key] : INHERIT_VALUE
+}
+
+function setOverride(key, value) {
+  const next = { ...(props.aiTaskOverrides || {}) }
+  if (value === INHERIT_VALUE) {
+    delete next[key]
+  } else {
+    next[key] = value
+  }
+  emit('update:aiTaskOverrides', next)
+}
+
+function resetTaskOverrides() {
+  emit('update:aiTaskOverrides', {})
+}
+
+function formatTaskOverrides(overrides) {
+  if (!overrides || typeof overrides !== 'object') return ''
+  const parts = []
+  if ('whisper_only' in overrides) parts.push(overrides.whisper_only ? '仅生成字幕（不翻译）' : '不启用仅生成字幕')
+  if ('translate_zh' in overrides) parts.push(overrides.translate_zh ? '翻译成中文' : '关闭翻译成中文')
+  if ('skip_chinese' in overrides) parts.push(overrides.skip_chinese ? '中文视频不翻译' : '中文视频也翻译')
+  if ('translate_preference' in overrides) {
+    parts.push(`来源偏好：${TRANSLATE_PREFERENCE_LABELS[overrides.translate_preference] || overrides.translate_preference}`)
+  }
+  if ('faster_whisper_model' in overrides) {
+    parts.push(`Whisper：${whisperModelLabel(overrides.faster_whisper_model)}`)
+  }
+  if ('subtitle_output_mode' in overrides) {
+    parts.push(`输出：${OUTPUT_MODE_LABELS[overrides.subtitle_output_mode] || overrides.subtitle_output_mode}`)
+  }
+  if ('enable_asr' in overrides) parts.push(overrides.enable_asr ? '允许 ASR' : '禁止 ASR')
+  if ('auto_detect_language' in overrides) parts.push(overrides.auto_detect_language ? '自动检测语言' : '沿用元数据语言')
+  if ('keep_temp_subtitle' in overrides) parts.push(overrides.keep_temp_subtitle ? '保留临时字幕' : '删除临时字幕')
+  return parts.join('、')
+}
 </script>
 
 <template>
@@ -106,6 +237,107 @@ const aiStatusDetail = computed(() => buildAiStatusDetail(props.aiStatus))
           variant="tonal"
           :text="aiStatusDetail"
         />
+        <div v-if="aiAvailable && (aiDialogHasScopeTargets || aiTaskDialogTarget || aiDialogTasks.length)" class="ai-task-override-panel">
+          <div class="ai-task-override-head">
+            <strong>本次任务临时设置</strong>
+            <span>默认继承全局，只对本次提交/重新生成生效，不修改全局配置</span>
+            <VBtn
+              v-if="hasTaskOverrides"
+              size="small"
+              variant="text"
+              density="compact"
+              @click="resetTaskOverrides"
+            >
+              全部恢复继承
+            </VBtn>
+          </div>
+          <div class="ai-task-override-grid">
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('translate_zh')"
+              :items="translateZhItems"
+              label="外语翻译成中文"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('translate_zh', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('skip_chinese')"
+              :items="skipChineseItems"
+              label="中文视频不翻译"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('skip_chinese', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('whisper_only')"
+              :items="whisperOnlyItems"
+              label="仅生成字幕（不翻译）"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('whisper_only', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('translate_preference')"
+              :items="translatePreferenceItems"
+              label="字幕源语言偏好"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('translate_preference', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('faster_whisper_model')"
+              :items="whisperModelItems"
+              label="Whisper 模型"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('faster_whisper_model', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('subtitle_output_mode')"
+              :items="outputModeItems"
+              label="字幕输出模式"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('subtitle_output_mode', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('enable_asr')"
+              :items="enableAsrItems"
+              label="允许 ASR 生成字幕"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('enable_asr', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('auto_detect_language')"
+              :items="autoDetectLanguageItems"
+              label="自动检测语言"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('auto_detect_language', $event)"
+            />
+            <VSelect
+              :mobile-layout="false"
+              :model-value="overrideValue('keep_temp_subtitle')"
+              :items="keepTempSubtitleItems"
+              label="保留临时原语言字幕"
+              density="compact"
+              hide-details
+              @update:model-value="setOverride('keep_temp_subtitle', $event)"
+            />
+          </div>
+          <p class="ai-task-override-note">
+            开启“仅生成字幕（不翻译）”后会忽略“外语翻译成中文”和“中文视频不翻译”的翻译行为，只输出原语言字幕；未选择的项目均继承全局设置。
+          </p>
+        </div>
         <div v-if="aiAvailable && (aiDialogHasScopeTargets || aiTaskDialogTarget || aiDialogTasks.length)" class="ai-restart-options">
           <VSelect
             :mobile-layout="false"
@@ -164,6 +396,7 @@ const aiStatusDetail = computed(() => buildAiStatusDetail(props.aiStatus))
                 <FileLabel :text="`字幕源：${task.source_asset_name || task.source_subtitle_name}`" />
               </span>
               <span v-else>{{ task.resolved_source_label || task.source_policy_label }}</span>
+              <span v-if="formatTaskOverrides(task.task_overrides)">临时设置：{{ formatTaskOverrides(task.task_overrides) }}</span>
               <span v-if="task.output_name"><FileLabel :text="`输出：${task.output_name}`" /></span>
               <p>{{ aiStatusText(task) }}</p>
             </div>
@@ -236,6 +469,47 @@ const aiStatusDetail = computed(() => buildAiStatusDetail(props.aiStatus))
 
 .ai-restart-options {
   margin-bottom: 14px;
+}
+
+.ai-task-override-panel {
+  margin-bottom: 14px;
+  padding: 12px;
+  border: 1px solid var(--smu-border);
+  border-radius: 16px;
+  background: var(--smu-card-bg-soft);
+}
+
+.ai-task-override-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.ai-task-override-head strong {
+  font-weight: 900;
+}
+
+.ai-task-override-head span,
+.ai-task-override-note {
+  color: var(--smu-text-muted);
+  font-size: 12px;
+}
+
+.ai-task-override-head .v-btn {
+  margin-left: auto;
+}
+
+.ai-task-override-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px 12px;
+}
+
+.ai-task-override-note {
+  margin: 10px 0 0;
+  line-height: 1.5;
 }
 
 .ai-task-row {

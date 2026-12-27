@@ -3,7 +3,7 @@
     "name": "海拉鲁字幕大师",
     "description": "支持字幕搜索、上传、匹配、改名、智能调轴与自动入库的字幕管理插件。",
     "labels": "字幕,ChineseSubFinder,媒体库,整理",
-    "version": "1.2.32",
+    "version": "1.2.33",
     "icon": "https://raw.githubusercontent.com/ifsherlock/MoviePilot-Plugins/main/icons/hyrule-subtitle-master.png",
     "author": "ifsherlock",
     "author_url": "https://github.com/ifsherlock",
@@ -11,6 +11,7 @@
     "system_version": ">=3.0.0",
     "release": true,
     "history": {
+      "v1.2.33": "AI 字幕提交/重新生成对话框新增“本次任务临时设置”，支持按任务覆盖翻译成中文、中文视频不翻译、仅生成字幕（不翻译）、字幕源语言偏好、Whisper 模型、字幕输出模式、允许 ASR、自动检测语言、保留临时原语言字幕等；默认继承全局，并随提交/重新生成请求传给 AI字幕生成插件。",
       "v1.2.32": "修复在线搜索结果点击“下载并生成预览”后直接弹出本地上传页面的问题：重新构建 V3 前端产物以启用 SubHD 异步下载任务轮询，并在后端未返回可用匹配预览时显示明确错误而不是打开上传界面。",
       "v1.2.31": "将压缩包内文字字幕单文件大小上限从 20 MiB 提高到 100 MiB（104857600 字节），压缩包总解压上限同步调整为 100 MiB；图片字幕单文件上限保持 50 MiB。",
       "v1.2.30": "确认 SubHD 默认入口为 https://subhd.tv，新安装或未配置站点地址时使用该入口，保留已保存的自定义地址。",
@@ -51,7 +52,7 @@
     "name": "AI字幕生成(联动版)",
     "description": "自动生成字幕并翻译成中文，支持 faster-whisper 识别、字幕提取、大模型并发翻译与字幕匹配联动。",
     "labels": "字幕,AI,翻译",
-    "version": "4.3.3",
+    "version": "4.4.0",
     "icon": "https://raw.githubusercontent.com/ifsherlock/MoviePilot-Plugins/main/icons/autosubtitles.jpeg",
     "author": "ifsherlock",
     "author_url": "https://github.com/ifsherlock",
@@ -59,6 +60,7 @@
     "system_version": ">=3.0.0",
     "release": true,
     "history": {
+      "v4.4.0": "新增任务级临时参数：在“海拉鲁字幕大师”的 AI 提交/重新生成对话框中可为本批任务单独设置外语翻译成中文、中文视频不翻译、仅生成字幕（不翻译）、字幕源语言偏好、Whisper 模型、字幕输出模式、允许 ASR、自动检测语言、保留临时原语言字幕；默认继承全局，仅对该任务生效，不修改全局配置；任务列表展示已应用的临时设置，重新生成时默认沿用原任务设置或按本次对话框覆盖。",
       "v4.3.3": "新增“仅生成字幕（不翻译）”开关：只进行 Whisper/字幕源生成并输出原语言字幕（如中文视频生成 视频名.chi.srt），不调用 AI 翻译、无需配置 AI API，也不会因“中文视频不翻译”跳过任务；原有翻译与联动模式保持不变。",
       "v4.3.2": "代码复审修复：保留纯数字字幕内容、拒绝空译文、并发场景下 last_error 改为线程隔离、补齐常用语言 Emby 标签与中文名映射、临时字幕路径匹配忽略 Windows 大小写差异，并为 NFO 增加 release 年份与电影 name 兜底。",
       "v4.3.1": "修复批量翻译并发路径的线程安全问题：提示词在主线程预先渲染，工作线程只负责并发请求，统计计数加锁，并对批次大小和并发线程数增加兜底；补充批次开始/完成调试日志与并发回归测试。",

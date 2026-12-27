@@ -91,6 +91,7 @@ class AutoSubTaskApi:
         if not isinstance(paths, list):
             paths = []
         subtitle_overrides = body.get("subtitle_overrides") if isinstance(body.get("subtitle_overrides"), dict) else None
+        task_overrides = body.get("task_overrides") if isinstance(body.get("task_overrides"), dict) else None
         result = self._plugin.submit_tasks(
             paths,
             source=self._plugin._normalize_text(body.get("source")) or TaskSource.MANUAL.value,
@@ -98,6 +99,7 @@ class AutoSubTaskApi:
             trigger=self._plugin._normalize_text(body.get("trigger")) or TriggerType.MANUAL.value,
             source_policy=self._plugin._normalize_text(body.get("source_policy")) or SourcePolicy.AUTO.value,
             overwrite_policy=self._plugin._normalize_text(body.get("overwrite_policy")) or OverwritePolicy.SKIP.value,
+            task_overrides=task_overrides,
         )
         return self._plugin._ok(
             result,
@@ -139,10 +141,12 @@ class AutoSubTaskApi:
         task_ids = body.get("task_ids") or []
         if isinstance(task_ids, str):
             task_ids = [task_ids]
+        task_overrides = body.get("task_overrides") if isinstance(body.get("task_overrides"), dict) else None
         result = self._plugin.restart_tasks(
             task_ids=task_ids if isinstance(task_ids, list) else [],
             source_policy=self._plugin._normalize_text(body.get("source_policy")) or SourcePolicy.REUSE.value,
             overwrite_policy=self._plugin._normalize_text(body.get("overwrite_policy")) or OverwritePolicy.BACKUP_REPLACE.value,
+            task_overrides=task_overrides,
         )
         return self._plugin._ok(
             result,

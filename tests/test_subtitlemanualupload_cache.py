@@ -5724,3 +5724,125 @@ def test_transfer_auto_claim_dedupes_same_video_path(tmp_path):
     assert skipped == 1
     assert claimed_again == []
     assert skipped_again == 1
+
+
+def test_ai_submit_forwards_task_overrides_to_bridge(tmp_path):
+    module, _, _ = load_plugin_module()
+    plugin = make_plugin(module)
+    video = tmp_path / "Movie.mkv"
+    video.write_text("video", encoding="utf-8")
+    entry = {"id": "t1", "path": str(video), "basename": "Movie", "target_label": "Movie", "storage": "local"}
+    remember_targets(plugin, module, [entry])
+    captured = {}
+
+    class FakeBridge:
+        def submit_autosub_for_entries(self, entries, subtitle_overrides=None, **kwargs):
+            captured["entries"] = entries
+            captured["submit_kwargs"] = kwargs
+            return {"added": [{"path": entries[0]["path"]}], "skipped": [], "failed": [], "targets": [], "tasks": {}}
+
+    override_services(plugin, autosub_bridge=FakeBridge())
+
+    response = asyncio.run(
+        api_endpoint(plugin, "/ai_submit")(
+            FakeRequest(
+                {
+                    "target_ids": ["t1"],
+                    "source_policy": "asr",
+                    "overwrite_policy": "new_variant",
+                    "task_overrides": {"whisper_only": True, "faster_whisper_model": "large-v3-turbo"},
+                }
+            )
+        )
+    )
+
+    assert response["success"] is True
+    assert captured["submit_kwargs"]["task_overrides"] == {
+        "whisper_only": True,
+        "faster_whisper_model": "large-v3-turbo",
+    }
+
+
+def test_api_ai_restart_forwards_task_overrides(tmp_path):
+    module, _, _ = load_plugin_module()
+    plugin = make_plugin(module)
+    video = tmp_path / "Movie.mkv"
+    video.write_text("video", encoding="utf-8")
+    entry = {"id": "t1", "path": str(video), "basename": "Movie", "target_label": "Movie", "storage": "local"}
+    remember_targets(plugin, module, [entry])
+    captured = {}
+
+    class FakeBridge:
+        def restart_autosub_for_entries(self, entries, **kwargs):
+            captured["entries"] = entries
+            captured["kwargs"] = kwargs
+            return {"added": [{"task_id": "old-match"}], "skipped": [], "failed": [], "tasks": {}}
+
+    override_services(plugin, autosub_bridge=FakeBridge())
+
+    response = asyncio.run(
+        api_endpoint(plugin, "/ai_restart")(
+            FakeRequest(
+                {
+                    "task_ids": ["old-match"],
+                    "task_overrides": {"translate_zh": False, "translate_preference": "origin_first"},
+                }
+            )
+        )
+    )
+
+    assert response["success"] is True
+    assert captured["kwargs"]["task_overrides"] == {
+        "translate_zh": False,
+        "translate_preference": "origin_first",
+    }
+
+
+def test_autosub_bridge_forwards_task_overrides_to_autosub_plugin(tmp_path):
+    module, _, _ = load_plugin_module()
+    plugin = make_plugin(module)
+    video = tmp_path / "Movie.mkv"
+    video.write_text("video", encoding="utf-8")
+    entry = {"id": "t1", "path": str(video), "basename": "Movie", "target_label": "Movie", "storage": "local"}
+    captured = {}
+
+    class FakeAutoSub:
+        def _status_payload(self):
+            return {"available": True, "enabled": True}
+
+        def tasks_payload(self, **kwargs):
+            return {
+                "status": {"available": True, "enabled": True},
+                "tasks": [
+                    {"task_id": "old-match", "video_file": str(video), "status": "completed", "active": False},
+                ],
+            }
+
+        def submit_tasks(self, paths, **kwargs):
+            captured["submit_calls"] = captured.get("submit_calls", []) + [(paths, kwargs)]
+            return {"added": [{"path": paths[0]}], "skipped": [], "failed": []}
+
+        def restart_tasks(self, **kwargs):
+            captured["restart"] = kwargs
+            return {"added": [{"task_id": "old-match"}], "skipped": [], "failed": []}
+
+    plugin._ai_link_enabled = True
+    plugin._autosub_plugin = lambda: (FakeAutoSub(), "")
+    bridge = plugin.services.autosub_bridge()
+
+    submit_result = bridge.submit_autosub_for_entries(
+        [entry],
+        trigger="manual",
+        source_policy="asr",
+        overwrite_policy="new_variant",
+        task_overrides={"whisper_only": True, "skip_chinese": True},
+    )
+    bridge.restart_autosub_for_entries(
+        [entry],
+        task_ids=["old-match"],
+        task_overrides={"whisper_only": False},
+    )
+
+    assert submit_result["added"] == [{"path": str(video)}]
+    assert captured["submit_calls"][0][1]["task_overrides"] == {"whisper_only": True, "skip_chinese": True}
+    assert captured["restart"]["task_overrides"] == {"whisper_only": False}

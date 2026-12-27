@@ -78,6 +78,7 @@ function useAiTasks({
   const aiTaskLoadToken = ref$g(0);
   const aiRestartSourcePolicy = ref$g('reuse');
   const aiRestartSubtitlePath = ref$g('');
+  const aiTaskOverrides = ref$g({});
   const aiSelectedTaskIds = ref$g([]);
   const aiStatusStripRef = ref$g(null);
   const aiTaskData = ref$g(createEmptyAiTaskData());
@@ -282,6 +283,7 @@ function useAiTasks({
   function openAiTaskDialog(target = null, options = {}) {
     aiTaskDialogTarget.value = target;
     aiRestartSubtitlePath.value = '';
+    aiTaskOverrides.value = {};
     aiSelectedTaskIds.value = [];
     aiTaskDialog.value = true;
     const scopeTargets = Array.isArray(options.targets) && options.targets.length
@@ -337,6 +339,10 @@ function useAiTasks({
       if (options.source_policy) payload.source_policy = options.source_policy;
       if (options.source_subtitle_path) payload.source_subtitle_path = options.source_subtitle_path;
       if (options.overwrite_policy) payload.overwrite_policy = options.overwrite_policy;
+      const taskOverrides = options.task_overrides !== undefined ? options.task_overrides : aiTaskOverrides.value;
+      if (taskOverrides && Object.keys(taskOverrides).length) {
+        payload.task_overrides = { ...taskOverrides };
+      }
       const response = await pluginApi.value.aiSubmit(payload);
       const data = unwrapResponse(response) || {};
       if (data.tasks) {
@@ -403,10 +409,10 @@ function useAiTasks({
 
   async function regenerateSingleAiTask(task) {
     if (!isAiTaskAllowed(task)) return
-    await regenerateAiTasksByIds([task.task_id]);
+    await regenerateAiTasksByIds([task.task_id], { inheritTaskOverridesWhenEmpty: true });
   }
 
-  async function regenerateAiTasksByIds(taskIds = []) {
+  async function regenerateAiTasksByIds(taskIds = [], options = {}) {
     const scopeTargets = aiTaskDialogTarget.value
       ? [aiTaskDialogTarget.value]
       : (aiTaskScopeTargets.value.length ? aiTaskScopeTargets.value : visibleTargets.value);
@@ -430,11 +436,13 @@ function useAiTasks({
     const overwritePolicy = hasExistingTasks
       ? (sourcePolicy === 'reuse' ? 'backup_replace' : 'new_variant')
       : (sourcePolicy === 'auto' ? 'skip' : 'new_variant');
+    const taskOverrides = { ...aiTaskOverrides.value };
     if (!hasExistingTasks) {
       await submitAiForTargetsWithOptions(usableTargets, {
         source_policy: sourcePolicy,
         source_subtitle_path: sourcePolicy === 'matched_external' ? aiRestartSubtitlePath.value : '',
         overwrite_policy: overwritePolicy,
+        task_overrides: taskOverrides,
       });
       return
     }
@@ -442,14 +450,18 @@ function useAiTasks({
     error.value = '';
     message.value = '';
     try {
-      const response = await pluginApi.value.aiRestart({
+      const restartPayload = {
         target_ids: usableTargets.map(item => item.id),
         task_ids: taskIds,
         locked_target_ids: lockedTargetPayload(),
         source_policy: sourcePolicy,
         source_subtitle_path: sourcePolicy === 'matched_external' ? aiRestartSubtitlePath.value : '',
         overwrite_policy: overwritePolicy,
-      });
+      };
+      if (Object.keys(taskOverrides).length || !options.inheritTaskOverridesWhenEmpty) {
+        restartPayload.task_overrides = taskOverrides;
+      }
+      const response = await pluginApi.value.aiRestart(restartPayload);
       const data = unwrapResponse(response) || {};
       if (data.tasks) {
         applyAiTaskData(data.tasks);
@@ -477,6 +489,7 @@ function useAiTasks({
     aiTaskScopeTargets,
     aiRestartSourcePolicy,
     aiRestartSubtitlePath,
+    aiTaskOverrides,
     aiSelectedTaskIds,
     aiStatusStripRef,
     aiTaskData,
@@ -2687,33 +2700,41 @@ return (_ctx, _cache) => {
 };
 const FileLabel = /*#__PURE__*/_export_sfc(_sfc_main$f, [['__scopeId',"data-v-255ec191"]]);
 
-const {createVNode:_createVNode$d,toDisplayString:_toDisplayString$b,createElementVNode:_createElementVNode$d,createTextVNode:_createTextVNode$a,resolveComponent:_resolveComponent$e,withCtx:_withCtx$c,openBlock:_openBlock$e,createBlock:_createBlock$e,createCommentVNode:_createCommentVNode$e,normalizeProps:_normalizeProps,guardReactiveProps:_guardReactiveProps,createElementBlock:_createElementBlock$e,renderList:_renderList$9,Fragment:_Fragment$b,normalizeClass:_normalizeClass$a} = await importShared('vue');
+const {createVNode:_createVNode$d,toDisplayString:_toDisplayString$b,createElementVNode:_createElementVNode$d,createTextVNode:_createTextVNode$a,resolveComponent:_resolveComponent$e,withCtx:_withCtx$c,openBlock:_openBlock$e,createBlock:_createBlock$e,createCommentVNode:_createCommentVNode$e,createElementBlock:_createElementBlock$e,normalizeProps:_normalizeProps,guardReactiveProps:_guardReactiveProps,renderList:_renderList$9,Fragment:_Fragment$b,normalizeClass:_normalizeClass$a} = await importShared('vue');
 
 
 const _hoisted_1$e = { class: "online-title-actions" };
 const _hoisted_2$c = {
   key: 1,
-  class: "ai-restart-options"
+  class: "ai-task-override-panel"
 };
-const _hoisted_3$c = ["title"];
-const _hoisted_4$b = { class: "text-wrap text-break" };
+const _hoisted_3$c = { class: "ai-task-override-head" };
+const _hoisted_4$b = { class: "ai-task-override-grid" };
 const _hoisted_5$a = {
   key: 2,
+  class: "ai-restart-options"
+};
+const _hoisted_6$9 = ["title"];
+const _hoisted_7$9 = { class: "text-wrap text-break" };
+const _hoisted_8$9 = {
+  key: 3,
   class: "ai-task-list"
 };
-const _hoisted_6$9 = { class: "ai-task-badge" };
-const _hoisted_7$9 = { class: "ai-task-main" };
-const _hoisted_8$9 = { key: 0 };
-const _hoisted_9$8 = { key: 1 };
-const _hoisted_10$7 = { key: 2 };
-const _hoisted_11$7 = { class: "ai-task-time" };
-const _hoisted_12$7 = {
-  key: 3,
+const _hoisted_9$8 = { class: "ai-task-badge" };
+const _hoisted_10$7 = { class: "ai-task-main" };
+const _hoisted_11$7 = { key: 0 };
+const _hoisted_12$7 = { key: 1 };
+const _hoisted_13$6 = { key: 2 };
+const _hoisted_14$5 = { key: 3 };
+const _hoisted_15$5 = { class: "ai-task-time" };
+const _hoisted_16$5 = {
+  key: 4,
   class: "empty-state"
 };
 
 const {computed: computed$5} = await importShared('vue');
 
+const INHERIT_VALUE = '__inherit__';
 
 const _sfc_main$e = {
   __name: 'AiTaskDialog',
@@ -2736,6 +2757,7 @@ const _sfc_main$e = {
   aiStatus: { type: Object, default: () => ({}) },
   aiRestartSourcePolicy: { type: String, default: '' },
   aiRestartSourceOptions: { type: Array, default: () => [] },
+  aiTaskOverrides: { type: Object, default: () => ({}) },
   aiDialogSourceLabel: { type: String, default: '' },
   aiRestartSubtitlePath: { type: String, default: '' },
   aiRestartSubtitleOptions: { type: Array, default: () => [] },
@@ -2748,19 +2770,148 @@ const _sfc_main$e = {
   'update:modelValue',
   'update:aiRestartSourcePolicy',
   'update:aiRestartSubtitlePath',
+  'update:aiTaskOverrides',
   'update:aiSelectedTaskIds',
   'cancel-dialog-ai-tasks',
   'regenerate-dialog-ai-tasks',
   'load-ai-tasks',
   'regenerate-single-ai-task',
 ],
-  setup(__props) {
+  setup(__props, { emit: __emit }) {
 
 const props = __props;
 
+const emit = __emit;
 
+const TRANSLATE_PREFERENCE_LABELS = {
+  english_only: '仅英文',
+  english_first: '英文优先',
+  origin_first: '原音优先',
+};
+const OUTPUT_MODE_LABELS = {
+  bilingual: '双语字幕',
+  chinese_only: '纯中文字幕',
+};
+const WHISPER_MODEL_OPTIONS = [
+  { title: 'tiny', value: 'tiny' },
+  { title: 'base', value: 'base' },
+  { title: 'small', value: 'small' },
+  { title: 'medium', value: 'medium' },
+  { title: 'large-v3', value: 'large-v3' },
+  { title: 'large-v3-turbo', value: 'deepdml/faster-whisper-large-v3-turbo-ct2' },
+];
+const TRANSLATE_PREFERENCE_OPTIONS = [
+  { title: '仅英文', value: 'english_only' },
+  { title: '英文优先', value: 'english_first' },
+  { title: '原音优先', value: 'origin_first' },
+];
+const OUTPUT_MODE_OPTIONS = [
+  { title: '双语字幕（翻译+原文）', value: 'bilingual' },
+  { title: '纯中文字幕', value: 'chinese_only' },
+];
 
 const aiStatusDetail = computed$5(() => buildAiStatusDetail(props.aiStatus));
+const aiTaskOverrideDefaults = computed$5(() => props.aiStatus?.task_override_defaults || {});
+const hasTaskOverrides = computed$5(() => Object.keys(props.aiTaskOverrides || {}).length > 0);
+
+function boolLabel(value) {
+  return value ? '开启' : '关闭'
+}
+
+function whisperModelLabel(value) {
+  if (value === 'deepdml/faster-whisper-large-v3-turbo-ct2') return 'large-v3-turbo'
+  return value || '未设置'
+}
+
+function inheritTitle(key, formatter = boolLabel) {
+  const defaults = aiTaskOverrideDefaults.value || {};
+  if (!(key in defaults)) return '继承全局'
+  return `继承全局（当前：${formatter(defaults[key])}）`
+}
+
+function overrideItems(key, options, formatter = boolLabel) {
+  return [{ title: inheritTitle(key, formatter), value: INHERIT_VALUE }, ...options]
+}
+
+const translateZhItems = computed$5(() => overrideItems('translate_zh', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]));
+const skipChineseItems = computed$5(() => overrideItems('skip_chinese', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]));
+const whisperOnlyItems = computed$5(() => overrideItems('whisper_only', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]));
+const enableAsrItems = computed$5(() => overrideItems('enable_asr', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]));
+const autoDetectLanguageItems = computed$5(() => overrideItems('auto_detect_language', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]));
+const keepTempSubtitleItems = computed$5(() => overrideItems('keep_temp_subtitle', [
+  { title: '开启', value: true },
+  { title: '关闭', value: false },
+]));
+const translatePreferenceItems = computed$5(() => overrideItems(
+  'translate_preference',
+  TRANSLATE_PREFERENCE_OPTIONS,
+  value => TRANSLATE_PREFERENCE_LABELS[value] || value || '未设置',
+));
+const whisperModelItems = computed$5(() => overrideItems(
+  'faster_whisper_model',
+  WHISPER_MODEL_OPTIONS,
+  whisperModelLabel,
+));
+const outputModeItems = computed$5(() => overrideItems(
+  'subtitle_output_mode',
+  OUTPUT_MODE_OPTIONS,
+  value => OUTPUT_MODE_LABELS[value] || value || '未设置',
+));
+
+function overrideValue(key) {
+  const overrides = props.aiTaskOverrides || {};
+  return Object.prototype.hasOwnProperty.call(overrides, key) ? overrides[key] : INHERIT_VALUE
+}
+
+function setOverride(key, value) {
+  const next = { ...(props.aiTaskOverrides || {}) };
+  if (value === INHERIT_VALUE) {
+    delete next[key];
+  } else {
+    next[key] = value;
+  }
+  emit('update:aiTaskOverrides', next);
+}
+
+function resetTaskOverrides() {
+  emit('update:aiTaskOverrides', {});
+}
+
+function formatTaskOverrides(overrides) {
+  if (!overrides || typeof overrides !== 'object') return ''
+  const parts = [];
+  if ('whisper_only' in overrides) parts.push(overrides.whisper_only ? '仅生成字幕（不翻译）' : '不启用仅生成字幕');
+  if ('translate_zh' in overrides) parts.push(overrides.translate_zh ? '翻译成中文' : '关闭翻译成中文');
+  if ('skip_chinese' in overrides) parts.push(overrides.skip_chinese ? '中文视频不翻译' : '中文视频也翻译');
+  if ('translate_preference' in overrides) {
+    parts.push(`来源偏好：${TRANSLATE_PREFERENCE_LABELS[overrides.translate_preference] || overrides.translate_preference}`);
+  }
+  if ('faster_whisper_model' in overrides) {
+    parts.push(`Whisper：${whisperModelLabel(overrides.faster_whisper_model)}`);
+  }
+  if ('subtitle_output_mode' in overrides) {
+    parts.push(`输出：${OUTPUT_MODE_LABELS[overrides.subtitle_output_mode] || overrides.subtitle_output_mode}`);
+  }
+  if ('enable_asr' in overrides) parts.push(overrides.enable_asr ? '允许 ASR' : '禁止 ASR');
+  if ('auto_detect_language' in overrides) parts.push(overrides.auto_detect_language ? '自动检测语言' : '沿用元数据语言');
+  if ('keep_temp_subtitle' in overrides) parts.push(overrides.keep_temp_subtitle ? '保留临时字幕' : '删除临时字幕');
+  return parts.join('、')
+}
 
 return (_ctx, _cache) => {
   const _component_VBtn = _resolveComponent$e("VBtn");
@@ -2781,7 +2932,7 @@ return (_ctx, _cache) => {
     fullscreen: props.mobile,
     scrollable: props.mobile,
     "max-width": "860",
-    "onUpdate:modelValue": _cache[7] || (_cache[7] = $event => (_ctx.$emit('update:modelValue', $event)))
+    "onUpdate:modelValue": _cache[16] || (_cache[16] = $event => (_ctx.$emit('update:modelValue', $event)))
   }, {
     default: _withCtx$c(() => [
       _createVNode$d(_component_VCard, {
@@ -2807,7 +2958,7 @@ return (_ctx, _cache) => {
                       loading: __props.aiCancelling,
                       onClick: _cache[0] || (_cache[0] = $event => (_ctx.$emit('cancel-dialog-ai-tasks')))
                     }, {
-                      default: _withCtx$c(() => [...(_cache[8] || (_cache[8] = [
+                      default: _withCtx$c(() => [...(_cache[17] || (_cache[17] = [
                         _createTextVNode$a(" 取消任务 ", -1)
                       ]))]),
                       _: 1
@@ -2863,6 +3014,112 @@ return (_ctx, _cache) => {
                 : _createCommentVNode$e("", true),
               (__props.aiAvailable && (__props.aiDialogHasScopeTargets || __props.aiTaskDialogTarget || __props.aiDialogTasks.length))
                 ? (_openBlock$e(), _createElementBlock$e("div", _hoisted_2$c, [
+                    _createElementVNode$d("div", _hoisted_3$c, [
+                      _cache[19] || (_cache[19] = _createElementVNode$d("strong", null, "本次任务临时设置", -1)),
+                      _cache[20] || (_cache[20] = _createElementVNode$d("span", null, "默认继承全局，只对本次提交/重新生成生效，不修改全局配置", -1)),
+                      (hasTaskOverrides.value)
+                        ? (_openBlock$e(), _createBlock$e(_component_VBtn, {
+                            key: 0,
+                            size: "small",
+                            variant: "text",
+                            density: "compact",
+                            onClick: resetTaskOverrides
+                          }, {
+                            default: _withCtx$c(() => [...(_cache[18] || (_cache[18] = [
+                              _createTextVNode$a(" 全部恢复继承 ", -1)
+                            ]))]),
+                            _: 1
+                          }))
+                        : _createCommentVNode$e("", true)
+                    ]),
+                    _createElementVNode$d("div", _hoisted_4$b, [
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('translate_zh'),
+                        items: translateZhItems.value,
+                        label: "外语翻译成中文",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[4] || (_cache[4] = $event => (setOverride('translate_zh', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('skip_chinese'),
+                        items: skipChineseItems.value,
+                        label: "中文视频不翻译",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[5] || (_cache[5] = $event => (setOverride('skip_chinese', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('whisper_only'),
+                        items: whisperOnlyItems.value,
+                        label: "仅生成字幕（不翻译）",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[6] || (_cache[6] = $event => (setOverride('whisper_only', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('translate_preference'),
+                        items: translatePreferenceItems.value,
+                        label: "字幕源语言偏好",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[7] || (_cache[7] = $event => (setOverride('translate_preference', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('faster_whisper_model'),
+                        items: whisperModelItems.value,
+                        label: "Whisper 模型",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[8] || (_cache[8] = $event => (setOverride('faster_whisper_model', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('subtitle_output_mode'),
+                        items: outputModeItems.value,
+                        label: "字幕输出模式",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[9] || (_cache[9] = $event => (setOverride('subtitle_output_mode', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('enable_asr'),
+                        items: enableAsrItems.value,
+                        label: "允许 ASR 生成字幕",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[10] || (_cache[10] = $event => (setOverride('enable_asr', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('auto_detect_language'),
+                        items: autoDetectLanguageItems.value,
+                        label: "自动检测语言",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[11] || (_cache[11] = $event => (setOverride('auto_detect_language', $event)))
+                      }, null, 8, ["model-value", "items"]),
+                      _createVNode$d(_component_VSelect, {
+                        "mobile-layout": false,
+                        "model-value": overrideValue('keep_temp_subtitle'),
+                        items: keepTempSubtitleItems.value,
+                        label: "保留临时原语言字幕",
+                        density: "compact",
+                        "hide-details": "",
+                        "onUpdate:modelValue": _cache[12] || (_cache[12] = $event => (setOverride('keep_temp_subtitle', $event)))
+                      }, null, 8, ["model-value", "items"])
+                    ]),
+                    _cache[21] || (_cache[21] = _createElementVNode$d("p", { class: "ai-task-override-note" }, " 开启“仅生成字幕（不翻译）”后会忽略“外语翻译成中文”和“中文视频不翻译”的翻译行为，只输出原语言字幕；未选择的项目均继承全局设置。 ", -1))
+                  ]))
+                : _createCommentVNode$e("", true),
+              (__props.aiAvailable && (__props.aiDialogHasScopeTargets || __props.aiTaskDialogTarget || __props.aiDialogTasks.length))
+                ? (_openBlock$e(), _createElementBlock$e("div", _hoisted_5$a, [
                     _createVNode$d(_component_VSelect, {
                       "mobile-layout": false,
                       "model-value": __props.aiRestartSourcePolicy,
@@ -2871,7 +3128,7 @@ return (_ctx, _cache) => {
                       density: "comfortable",
                       hint: "改选来源会写入来源变体后缀，如 .aiasr.srt 或 .aiembedded.srt",
                       "persistent-hint": "",
-                      "onUpdate:modelValue": _cache[4] || (_cache[4] = $event => (_ctx.$emit('update:aiRestartSourcePolicy', $event)))
+                      "onUpdate:modelValue": _cache[13] || (_cache[13] = $event => (_ctx.$emit('update:aiRestartSourcePolicy', $event)))
                     }, null, 8, ["model-value", "items", "label"]),
                     (__props.aiRestartSourcePolicy === 'matched_external')
                       ? (_openBlock$e(), _createBlock$e(_component_VSelect, {
@@ -2885,18 +3142,18 @@ return (_ctx, _cache) => {
                           hint: __props.aiRestartSubtitleOptions.length ? '使用这条外挂 SRT 作为 AI 翻译来源' : '当前集没有可用于 AI 翻译的 SRT 外挂字幕',
                           "persistent-hint": "",
                           disabled: !__props.aiRestartSubtitleOptions.length,
-                          "onUpdate:modelValue": _cache[5] || (_cache[5] = $event => (_ctx.$emit('update:aiRestartSubtitlePath', $event)))
+                          "onUpdate:modelValue": _cache[14] || (_cache[14] = $event => (_ctx.$emit('update:aiRestartSubtitlePath', $event)))
                         }, {
                           selection: _withCtx$c(({ item }) => [
                             _createElementVNode$d("span", {
                               class: "text-truncate",
                               title: item.title
-                            }, _toDisplayString$b(item.title), 9, _hoisted_3$c)
+                            }, _toDisplayString$b(item.title), 9, _hoisted_6$9)
                           ]),
                           item: _withCtx$c(({ item, props: optionProps }) => [
                             _createVNode$d(_component_VListItem, _normalizeProps(_guardReactiveProps(optionProps)), {
                               title: _withCtx$c(() => [
-                                _createElementVNode$d("span", _hoisted_4$b, _toDisplayString$b(item.title), 1)
+                                _createElementVNode$d("span", _hoisted_7$9, _toDisplayString$b(item.title), 1)
                               ]),
                               _: 2
                             }, 1040)
@@ -2907,7 +3164,7 @@ return (_ctx, _cache) => {
                   ]))
                 : _createCommentVNode$e("", true),
               (__props.aiDialogTasks.length)
-                ? (_openBlock$e(), _createElementBlock$e("div", _hoisted_5$a, [
+                ? (_openBlock$e(), _createElementBlock$e("div", _hoisted_8$9, [
                     (_openBlock$e(true), _createElementBlock$e(_Fragment$b, null, _renderList$9(__props.aiDialogTasks, (task) => {
                       return (_openBlock$e(), _createElementBlock$e("div", {
                         key: task.task_id,
@@ -2919,28 +3176,31 @@ return (_ctx, _cache) => {
                           density: "compact",
                           "hide-details": "",
                           disabled: !__props.isAiTaskAllowed(task),
-                          "onUpdate:modelValue": _cache[6] || (_cache[6] = $event => (_ctx.$emit('update:aiSelectedTaskIds', $event)))
+                          "onUpdate:modelValue": _cache[15] || (_cache[15] = $event => (_ctx.$emit('update:aiSelectedTaskIds', $event)))
                         }, null, 8, ["model-value", "value", "disabled"]),
-                        _createElementVNode$d("div", _hoisted_6$9, [
+                        _createElementVNode$d("div", _hoisted_9$8, [
                           _createVNode$d(_component_VIcon, {
                             icon: __props.aiTaskIconForTask(task)
                           }, null, 8, ["icon"])
                         ]),
-                        _createElementVNode$d("div", _hoisted_7$9, [
+                        _createElementVNode$d("div", _hoisted_10$7, [
                           _createElementVNode$d("strong", null, [
                             _createVNode$d(FileLabel, {
                               text: task.target_label || task.video_name || '未知视频'
                             }, null, 8, ["text"])
                           ]),
                           (task.source_asset_name || task.source_subtitle_name)
-                            ? (_openBlock$e(), _createElementBlock$e("span", _hoisted_8$9, [
+                            ? (_openBlock$e(), _createElementBlock$e("span", _hoisted_11$7, [
                                 _createVNode$d(FileLabel, {
                                   text: `字幕源：${task.source_asset_name || task.source_subtitle_name}`
                                 }, null, 8, ["text"])
                               ]))
-                            : (_openBlock$e(), _createElementBlock$e("span", _hoisted_9$8, _toDisplayString$b(task.resolved_source_label || task.source_policy_label), 1)),
+                            : (_openBlock$e(), _createElementBlock$e("span", _hoisted_12$7, _toDisplayString$b(task.resolved_source_label || task.source_policy_label), 1)),
+                          (formatTaskOverrides(task.task_overrides))
+                            ? (_openBlock$e(), _createElementBlock$e("span", _hoisted_13$6, "临时设置：" + _toDisplayString$b(formatTaskOverrides(task.task_overrides)), 1))
+                            : _createCommentVNode$e("", true),
                           (task.output_name)
-                            ? (_openBlock$e(), _createElementBlock$e("span", _hoisted_10$7, [
+                            ? (_openBlock$e(), _createElementBlock$e("span", _hoisted_14$5, [
                                 _createVNode$d(FileLabel, {
                                   text: `输出：${task.output_name}`
                                 }, null, 8, ["text"])
@@ -2948,7 +3208,7 @@ return (_ctx, _cache) => {
                             : _createCommentVNode$e("", true),
                           _createElementVNode$d("p", null, _toDisplayString$b(__props.aiStatusText(task)), 1)
                         ]),
-                        _createElementVNode$d("div", _hoisted_11$7, [
+                        _createElementVNode$d("div", _hoisted_15$5, [
                           _createVNode$d(_component_VChip, {
                             size: "small",
                             variant: "tonal"
@@ -2967,7 +3227,7 @@ return (_ctx, _cache) => {
                             loading: __props.aiSubmitting,
                             onClick: $event => (_ctx.$emit('regenerate-single-ai-task', task))
                           }, {
-                            default: _withCtx$c(() => [...(_cache[9] || (_cache[9] = [
+                            default: _withCtx$c(() => [...(_cache[22] || (_cache[22] = [
                               _createTextVNode$a(" 重新生成 ", -1)
                             ]))]),
                             _: 1
@@ -2976,7 +3236,7 @@ return (_ctx, _cache) => {
                       ], 2))
                     }), 128))
                   ]))
-                : (_openBlock$e(), _createElementBlock$e("div", _hoisted_12$7, " 当前资源还没有 AI 字幕生成任务。可以点击单集 AI 图标，或使用上方“AI 生成”批量提交。 "))
+                : (_openBlock$e(), _createElementBlock$e("div", _hoisted_16$5, " 当前资源还没有 AI 字幕生成任务。可以点击单集 AI 图标，或使用上方“AI 生成”批量提交。 "))
             ]),
             _: 1
           })
@@ -2990,7 +3250,7 @@ return (_ctx, _cache) => {
 }
 
 };
-const AiTaskDialog = /*#__PURE__*/_export_sfc(_sfc_main$e, [['__scopeId',"data-v-814e816a"]]);
+const AiTaskDialog = /*#__PURE__*/_export_sfc(_sfc_main$e, [['__scopeId',"data-v-8d198c69"]]);
 
 const {createElementVNode:_createElementVNode$c,toDisplayString:_toDisplayString$a,createTextVNode:_createTextVNode$9,resolveComponent:_resolveComponent$d,withCtx:_withCtx$b,openBlock:_openBlock$d,createBlock:_createBlock$d,createCommentVNode:_createCommentVNode$d,createVNode:_createVNode$c,renderList:_renderList$8,Fragment:_Fragment$a,createElementBlock:_createElementBlock$d,mergeProps:_mergeProps$5,normalizeClass:_normalizeClass$9} = await importShared('vue');
 
@@ -7100,6 +7360,7 @@ const {
   aiTaskScopeTargets,
   aiRestartSourcePolicy,
   aiRestartSubtitlePath,
+  aiTaskOverrides,
   aiSelectedTaskIds,
   aiStatusStripRef,
   aiTaskData,
@@ -7599,7 +7860,7 @@ return (_ctx, _cache) => {
           color: "transparent"
         }, {
           default: _withCtx(() => [
-            _cache[23] || (_cache[23] = _createElementVNode("div", { class: "text-subtitle-1 ms-3" }, "海拉鲁字幕大师", -1)),
+            _cache[24] || (_cache[24] = _createElementVNode("div", { class: "text-subtitle-1 ms-3" }, "海拉鲁字幕大师", -1)),
             _createVNode(_component_VSpacer),
             _createVNode(_component_VTooltip, {
               text: "插件设置",
@@ -7846,8 +8107,10 @@ return (_ctx, _cache) => {
       "onUpdate:aiRestartSourcePolicy": _cache[11] || (_cache[11] = $event => (_isRef(aiRestartSourcePolicy) ? (aiRestartSourcePolicy).value = $event : null)),
       "ai-restart-subtitle-path": _unref(aiRestartSubtitlePath),
       "onUpdate:aiRestartSubtitlePath": _cache[12] || (_cache[12] = $event => (_isRef(aiRestartSubtitlePath) ? (aiRestartSubtitlePath).value = $event : null)),
+      "ai-task-overrides": _unref(aiTaskOverrides),
+      "onUpdate:aiTaskOverrides": _cache[13] || (_cache[13] = $event => (_isRef(aiTaskOverrides) ? (aiTaskOverrides).value = $event : null)),
       "ai-selected-task-ids": _unref(aiSelectedTaskIds),
-      "onUpdate:aiSelectedTaskIds": _cache[13] || (_cache[13] = $event => (_isRef(aiSelectedTaskIds) ? (aiSelectedTaskIds).value = $event : null)),
+      "onUpdate:aiSelectedTaskIds": _cache[14] || (_cache[14] = $event => (_isRef(aiSelectedTaskIds) ? (aiSelectedTaskIds).value = $event : null)),
       "ai-task-dialog-target": _unref(aiTaskDialogTarget),
       "compact-target-name": _unref(compactTargetName),
       "ai-summary-text": _unref(aiSummaryText),
@@ -7872,24 +8135,24 @@ return (_ctx, _cache) => {
       onRegenerateDialogAiTasks: _unref(regenerateDialogAiTasks),
       onLoadAiTasks: _unref(loadAiTasks),
       onRegenerateSingleAiTask: _unref(regenerateSingleAiTask)
-    }, null, 8, ["modelValue", "mobile", "ai-restart-source-policy", "ai-restart-subtitle-path", "ai-selected-task-ids", "ai-task-dialog-target", "compact-target-name", "ai-summary-text", "ai-dialog-has-active-tasks", "ai-cancelling", "ai-available", "ai-dialog-tasks", "ai-dialog-has-scope-targets", "ai-dialog-has-existing-tasks", "ai-dialog-selected-allowed-tasks", "ai-submitting", "ai-dialog-action-text", "ai-tasks-loading", "ai-status", "ai-restart-source-options", "ai-dialog-source-label", "ai-restart-subtitle-options", "is-ai-task-allowed", "ai-task-icon-for-task", "ai-status-text", "onCancelDialogAiTasks", "onRegenerateDialogAiTasks", "onLoadAiTasks", "onRegenerateSingleAiTask"]),
+    }, null, 8, ["modelValue", "mobile", "ai-restart-source-policy", "ai-restart-subtitle-path", "ai-task-overrides", "ai-selected-task-ids", "ai-task-dialog-target", "compact-target-name", "ai-summary-text", "ai-dialog-has-active-tasks", "ai-cancelling", "ai-available", "ai-dialog-tasks", "ai-dialog-has-scope-targets", "ai-dialog-has-existing-tasks", "ai-dialog-selected-allowed-tasks", "ai-submitting", "ai-dialog-action-text", "ai-tasks-loading", "ai-status", "ai-restart-source-options", "ai-dialog-source-label", "ai-restart-subtitle-options", "is-ai-task-allowed", "ai-task-icon-for-task", "ai-status-text", "onCancelDialogAiTasks", "onRegenerateDialogAiTasks", "onLoadAiTasks", "onRegenerateSingleAiTask"]),
     _createVNode(OnlineSubtitleDialog, {
       modelValue: _unref(onlineDialog),
       "onUpdate:modelValue": [
-        _cache[14] || (_cache[14] = $event => (_isRef(onlineDialog) ? (onlineDialog).value = $event : null)),
+        _cache[15] || (_cache[15] = $event => (_isRef(onlineDialog) ? (onlineDialog).value = $event : null)),
         _unref(updateOnlineDialog)
       ],
       mobile: _unref(isMobileViewport),
       "online-keyword": _unref(onlineKeyword),
-      "onUpdate:onlineKeyword": _cache[15] || (_cache[15] = $event => (_isRef(onlineKeyword) ? (onlineKeyword).value = $event : null)),
+      "onUpdate:onlineKeyword": _cache[16] || (_cache[16] = $event => (_isRef(onlineKeyword) ? (onlineKeyword).value = $event : null)),
       "online-selected-providers": _unref(onlineSelectedProviders),
-      "onUpdate:onlineSelectedProviders": _cache[16] || (_cache[16] = $event => (_isRef(onlineSelectedProviders) ? (onlineSelectedProviders).value = $event : null)),
+      "onUpdate:onlineSelectedProviders": _cache[17] || (_cache[17] = $event => (_isRef(onlineSelectedProviders) ? (onlineSelectedProviders).value = $event : null)),
       "online-language-filter": _unref(onlineLanguageFilter),
-      "onUpdate:onlineLanguageFilter": _cache[17] || (_cache[17] = $event => (_isRef(onlineLanguageFilter) ? (onlineLanguageFilter).value = $event : null)),
+      "onUpdate:onlineLanguageFilter": _cache[18] || (_cache[18] = $event => (_isRef(onlineLanguageFilter) ? (onlineLanguageFilter).value = $event : null)),
       "online-provider-filter": _unref(onlineProviderFilter),
-      "onUpdate:onlineProviderFilter": _cache[18] || (_cache[18] = $event => (_isRef(onlineProviderFilter) ? (onlineProviderFilter).value = $event : null)),
+      "onUpdate:onlineProviderFilter": _cache[19] || (_cache[19] = $event => (_isRef(onlineProviderFilter) ? (onlineProviderFilter).value = $event : null)),
       "online-ai-confirm-dialog": _unref(onlineAiConfirmDialog),
-      "onUpdate:onlineAiConfirmDialog": _cache[19] || (_cache[19] = $event => (_isRef(onlineAiConfirmDialog) ? (onlineAiConfirmDialog).value = $event : null)),
+      "onUpdate:onlineAiConfirmDialog": _cache[20] || (_cache[20] = $event => (_isRef(onlineAiConfirmDialog) ? (onlineAiConfirmDialog).value = $event : null)),
       "online-title": _unref(onlineTitle),
       "online-targets": _unref(onlineTargets),
       "selected-online-results": _unref(selectedOnlineResults),
@@ -7929,13 +8192,13 @@ return (_ctx, _cache) => {
     }, null, 8, ["modelValue", "mobile", "online-keyword", "online-selected-providers", "online-language-filter", "online-provider-filter", "online-ai-confirm-dialog", "online-title", "online-targets", "selected-online-results", "online-ai-downloading", "online-preview-downloading", "subhd-wechat-code", "can-submit-online-ai-translate", "online-downloading", "online-provider-items", "online-searching", "online-error", "online-messages", "online-message-type", "has-online-results", "filtered-online-results", "online-results", "online-language-filter-items", "online-provider-filter-items", "online-provider-progress-items", "selected-online-result-ids", "online-manual-links", "online-ai-confirm-text", "provider-progress-color", "provider-progress-text", "provider-name", "online-result-key", "online-result-meta", "is-online-result-downloadable", "onUpdate:modelValue", "onDownloadOnlinePreview", "onRequestOnlineAiTranslate", "onStopOnlineDownload", "onCloseOnlineDialog", "onRunOnlineSearch", "onStopOnlineSearch", "onToggleOnlineResult", "onConfirmOnlineAiTranslate"]),
     _createVNode(UploadDialog, {
       modelValue: _unref(uploadDialog),
-      "onUpdate:modelValue": _cache[20] || (_cache[20] = $event => (_isRef(uploadDialog) ? (uploadDialog).value = $event : null)),
+      "onUpdate:modelValue": _cache[21] || (_cache[21] = $event => (_isRef(uploadDialog) ? (uploadDialog).value = $event : null)),
       error: error.value,
       mobile: _unref(isMobileViewport),
       "fix-timeline": _unref(fixTimeline),
-      "onUpdate:fixTimeline": _cache[21] || (_cache[21] = $event => (_isRef(fixTimeline) ? (fixTimeline).value = $event : null)),
+      "onUpdate:fixTimeline": _cache[22] || (_cache[22] = $event => (_isRef(fixTimeline) ? (fixTimeline).value = $event : null)),
       "batch-language-suffix": _unref(batchLanguageSuffix),
-      "onUpdate:batchLanguageSuffix": _cache[22] || (_cache[22] = $event => (_isRef(batchLanguageSuffix) ? (batchLanguageSuffix).value = $event : null)),
+      "onUpdate:batchLanguageSuffix": _cache[23] || (_cache[23] = $event => (_isRef(batchLanguageSuffix) ? (batchLanguageSuffix).value = $event : null)),
       "upload-title": _unref(uploadTitle),
       "has-preview-items": _unref(hasPreviewItems),
       "all-selected-preview-targets-are-stream": _unref(allSelectedPreviewTargetsAreStream),
@@ -7974,6 +8237,6 @@ return (_ctx, _cache) => {
 }
 
 };
-const AppPage = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-9d9ec9cf"]]);
+const AppPage = /*#__PURE__*/_export_sfc(_sfc_main, [['__scopeId',"data-v-ff416be6"]]);
 
 export { AppPage as default };

@@ -44,6 +44,7 @@ class AiApi:
         overwrite_policy = owner._normalize_text(body.get("overwrite_policy")) or (
             "new_variant" if source_policy != "auto" else "skip"
         )
+        task_overrides = body.get("task_overrides") if isinstance(body.get("task_overrides"), dict) else None
         if source_policy == "matched_external":
             if not source_subtitle_path:
                 raise HTTPException(status_code=400, detail="请选择要用于 AI 生成的外挂 SRT 字幕")
@@ -53,20 +54,24 @@ class AiApi:
                 source_subtitle_lang=source_subtitle_lang,
                 overwrite_policy=overwrite_policy,
             )
-            result = autosub_bridge.submit_autosub_for_entries(
-                target_entries,
-                subtitle_overrides=subtitle_overrides,
-                trigger="manual",
-                source_policy="matched_external",
-                overwrite_policy=overwrite_policy,
-            )
+            submit_kwargs = {
+                "subtitle_overrides": subtitle_overrides,
+                "trigger": "manual",
+                "source_policy": "matched_external",
+                "overwrite_policy": overwrite_policy,
+            }
+            if task_overrides:
+                submit_kwargs["task_overrides"] = task_overrides
+            result = autosub_bridge.submit_autosub_for_entries(target_entries, **submit_kwargs)
         else:
-            result = autosub_bridge.submit_autosub_for_entries(
-                target_entries,
-                trigger="manual",
-                source_policy=source_policy,
-                overwrite_policy=overwrite_policy,
-            )
+            submit_kwargs = {
+                "trigger": "manual",
+                "source_policy": source_policy,
+                "overwrite_policy": overwrite_policy,
+            }
+            if task_overrides:
+                submit_kwargs["task_overrides"] = task_overrides
+            result = autosub_bridge.submit_autosub_for_entries(target_entries, **submit_kwargs)
         if locked_skipped:
             result["skipped"] = [*(result.get("skipped") or []), *locked_skipped]
         return owner._ok(
@@ -184,6 +189,7 @@ class AiApi:
                     message=f"已跳过 {len(task_ids)} 个无法确认目标归属的 AI 字幕任务",
                 )
             raise HTTPException(status_code=400, detail="目标视频已失效，请重新选择资源")
+        restart_task_overrides = body.get("task_overrides") if isinstance(body.get("task_overrides"), dict) else None
         result = services.autosub_bridge().restart_autosub_for_entries(
             target_entries,
             source_policy=owner._normalize_text(body.get("source_policy")) or "reuse",
@@ -191,6 +197,7 @@ class AiApi:
             source_subtitle_path=owner._normalize_text(body.get("source_subtitle_path") or body.get("subtitle_path")),
             source_subtitle_lang=owner._normalize_text(body.get("source_subtitle_lang") or body.get("lang")),
             task_ids=task_ids,
+            task_overrides=restart_task_overrides,
         )
         if locked_skipped:
             result["skipped"] = [*(result.get("skipped") or []), *locked_skipped]

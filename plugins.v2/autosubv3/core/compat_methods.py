@@ -1,5 +1,7 @@
 import os
 import re
+import threading
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -12,6 +14,7 @@ from app.log import logger
 from app.utils.system import SystemUtils
 
 from .config_schema import normalize_generation_mode, normalize_overwrite_policy, normalize_source_policy, normalize_text, normalize_trigger
+from .task_overrides import normalize_task_overrides
 from .media_context import build_media_context
 from .models import (
     GenerationMode,
@@ -48,14 +51,72 @@ class AutoSubv3CompatMixin:
     def _ok(data: Any = None, message: str = "ok") -> Dict[str, Any]:
         return {"success": True, "message": message, "data": data}
 
+    def _task_override_state(self):
+        state = getattr(self, "_task_override_thread_state", None)
+        if state is None:
+            state = threading.local()
+            self._task_override_thread_state = state
+        return state
+
+    def _current_task_overrides(self) -> Optional[Dict[str, Any]]:
+        state = getattr(self, "_task_override_thread_state", None)
+        if state is None or not getattr(state, "active", False):
+            return None
+        return getattr(state, "overrides", None)
+
+    def _effective_option(self, attr_name: str, default: Any = None) -> Any:
+        key = str(attr_name or "").lstrip("_")
+        overrides = self._current_task_overrides()
+        if overrides is not None and key in overrides:
+            return overrides[key]
+        if hasattr(self, attr_name):
+            return getattr(self, attr_name)
+        return default
+
+    @contextmanager
+    def _task_override_context(self, overrides: Optional[Dict[str, Any]] = None):
+        state = self._task_override_state()
+        previous_active = getattr(state, "active", False)
+        previous_overrides = getattr(state, "overrides", None)
+        active_overrides = dict(previous_overrides or {}) if previous_active else {}
+        active_overrides.update(normalize_task_overrides(overrides))
+        state.active = True
+        state.overrides = active_overrides
+        try:
+            yield
+        finally:
+            state.active = previous_active
+            state.overrides = previous_overrides
+
+    def _task_override_defaults(self) -> Dict[str, Any]:
+        return {
+            "translate_zh": bool(getattr(self, "_translate_zh", False)),
+            "skip_chinese": bool(getattr(self, "_skip_chinese", False)),
+            "whisper_only": bool(getattr(self, "_whisper_only", False)),
+            "enable_asr": bool(getattr(self, "_enable_asr", False)),
+            "auto_detect_language": bool(getattr(self, "_auto_detect_language", False)),
+            "translate_preference": getattr(self, "_translate_preference", "english_first"),
+            "faster_whisper_model": getattr(self, "_faster_whisper_model", "base"),
+            "subtitle_output_mode": getattr(self, "_subtitle_output_mode", "bilingual"),
+            "keep_temp_subtitle": bool(getattr(self, "_keep_temp_subtitle", True)),
+        }
+
     def _set_subtitle_output_mode(self, value: str):
-        self._subtitle_output_mode = value
+        overrides = self._current_task_overrides()
+        if overrides is not None:
+            overrides["subtitle_output_mode"] = value
+        else:
+            self._subtitle_output_mode = value
 
     def _translation_enabled(self) -> bool:
-        return bool(getattr(self, "_translate_zh", False)) and not bool(getattr(self, "_whisper_only", False))
+        return bool(self._effective_option("_translate_zh", False)) and not bool(
+            self._effective_option("_whisper_only", False)
+        )
 
     def _skip_chinese_translation_enabled(self) -> bool:
-        return bool(getattr(self, "_skip_chinese", False)) and not bool(getattr(self, "_whisper_only", False))
+        return bool(self._effective_option("_skip_chinese", False)) and not bool(
+            self._effective_option("_whisper_only", False)
+        )
 
     @staticmethod
     def _normalize_text(value: Any) -> str:
@@ -178,6 +239,7 @@ class AutoSubv3CompatMixin:
         trigger: str = TriggerType.MANUAL.value,
         source_policy: str = SourcePolicy.AUTO.value,
         overwrite_policy: str = OverwritePolicy.SKIP.value,
+        task_overrides: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._get_task_service().submit_tasks(
             paths,
@@ -186,6 +248,7 @@ class AutoSubv3CompatMixin:
             trigger=trigger,
             source_policy=source_policy,
             overwrite_policy=overwrite_policy,
+            task_overrides=task_overrides,
         )
 
     async def api_submit(self, request) -> Dict[str, Any]:
@@ -208,11 +271,13 @@ class AutoSubv3CompatMixin:
         task_ids: Optional[List[str]] = None,
         source_policy: str = SourcePolicy.REUSE.value,
         overwrite_policy: str = OverwritePolicy.BACKUP_REPLACE.value,
+        task_overrides: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         return self._get_task_service().restart_tasks(
             task_ids=task_ids,
             source_policy=source_policy,
             overwrite_policy=overwrite_policy,
+            task_overrides=task_overrides,
         )
 
     async def api_restart(self, request) -> Dict[str, Any]:
@@ -283,6 +348,7 @@ class AutoSubv3CompatMixin:
         reuse_output_path: str = "",
         reuse_source_lang: str = "",
         media_meta: Optional[Dict[str, Any]] = None,
+        task_overrides: Optional[Dict[str, Any]] = None,
     ):
         return self._get_task_service().add_task(
             video_file,
@@ -299,6 +365,7 @@ class AutoSubv3CompatMixin:
             reuse_output_path=reuse_output_path,
             reuse_source_lang=reuse_source_lang,
             media_meta=media_meta,
+            task_overrides=task_overrides,
         )
 
     def clear_tasks(self):
@@ -555,19 +622,21 @@ class AutoSubv3CompatMixin:
         output_variant: str = "",
         reuse_output_path: str = "",
         reuse_source_lang: str = "",
+        task_overrides: Optional[Dict[str, Any]] = None,
     ) -> TaskStatus:
-        return self._get_generation_pipeline().process_autosub(
-            video_file,
-            source=source,
-            force_generate=force_generate,
-            source_subtitle_path=source_subtitle_path,
-            source_subtitle_lang=source_subtitle_lang,
-            source_policy=source_policy,
-            overwrite_policy=overwrite_policy,
-            output_variant=output_variant,
-            reuse_output_path=reuse_output_path,
-            reuse_source_lang=reuse_source_lang,
-        )
+        with self._task_override_context(task_overrides):
+            return self._get_generation_pipeline().process_autosub(
+                video_file,
+                source=source,
+                force_generate=force_generate,
+                source_subtitle_path=source_subtitle_path,
+                source_subtitle_lang=source_subtitle_lang,
+                source_policy=source_policy,
+                overwrite_policy=overwrite_policy,
+                output_variant=output_variant,
+                reuse_output_path=reuse_output_path,
+                reuse_source_lang=reuse_source_lang,
+            )
 
     def _AutoSubv3__do_speech_recognition(self, audio_lang, audio_file, video_file=None):
         return self._get_asr_service().do_speech_recognition(
@@ -613,14 +682,15 @@ class AutoSubv3CompatMixin:
             logger.error(f"[GenSub] 获取视频元数据失败，跳过后续处理")
             return False, None, None
         logger.info(f"[GenSub] 获取视频元数据成功")
-        # 获取字幕语言偏好
-        if self._translate_preference == "english_only":
+        # 获取字幕语言偏好（允许当前任务临时覆盖）
+        translate_preference = self._effective_option("_translate_preference", "english_first")
+        if translate_preference == "english_only":
             prefer_subtitle_langs = ['en', 'eng']
             strict = True
-        elif self._translate_preference == "english_first":
+        elif translate_preference == "english_first":
             prefer_subtitle_langs = ['en', 'eng']
             strict = False
-        else:  # self.translate_preference == "origin_first"
+        else:  # origin_first
             prefer_subtitle_langs = None
             strict = False
 
@@ -628,19 +698,19 @@ class AutoSubv3CompatMixin:
         logger.info(f"[GenSub Step 2] 获取音轨信息")
         ret, audio_index, audio_lang = self._AutoSubv3__get_video_prefer_audio(video_meta, prefer_lang=prefer_subtitle_langs)
         if not ret:
-            logger.info(f"字幕源偏好：{self._translate_preference} 获取音轨元数据失败")
+            logger.info(f"字幕源偏好：{translate_preference} 获取音轨元数据失败")
             return False, None, None
 
         # 如果开启了自动语言检测，直接设置为auto，跳过metadata的语言信息
-        if self._auto_detect_language:
+        if bool(self._effective_option("_auto_detect_language", False)):
             logger.info("已开启自动语言检测，将使用whisper模型自动识别语言")
             audio_lang = 'auto'
         elif not iso639.find(audio_lang) or not iso639.to_iso639_1(audio_lang):
-            logger.info(f"字幕源偏好：{self._translate_preference} 未从音轨元数据中获取到语言信息")
+            logger.info(f"字幕源偏好：{translate_preference} 未从音轨元数据中获取到语言信息")
             audio_lang = 'auto'
 
         # 当字幕源偏好为origin_first时，优先使用音轨语言
-        if self._translate_preference == "origin_first":
+        if translate_preference == "origin_first":
             prefer_subtitle_langs = ['en', 'eng'] if audio_lang == 'auto' else [audio_lang,
                                                                                 iso639.to_iso639_1(audio_lang)]
 
@@ -683,30 +753,30 @@ class AutoSubv3CompatMixin:
             logger.info("[GenSub] 已指定音轨 ASR，跳过外挂和内嵌字幕")
         elif policy == SourcePolicy.EMBEDDED.value:
             extract_subtitle = True
-        elif self._translate_preference == "english_only":
+        elif translate_preference == "english_only":
             if external_sub_exist:
-                logger.info(f"字幕源偏好：{self._translate_preference} 外挂字幕存在，字幕语言 {external_sub_lang}")
+                logger.info(f"字幕源偏好：{translate_preference} 外挂字幕存在，字幕语言 {external_sub_lang}")
                 return True, iso639.to_iso639_1(external_sub_lang), (get_sub_path(), ResolvedSource.LOCAL_EXTERNAL.value)
             elif inner_sub_exist:
-                logger.info(f"字幕源偏好：{self._translate_preference} 内嵌字幕存在，字幕语言 {inner_sub_lang}")
+                logger.info(f"字幕源偏好：{translate_preference} 内嵌字幕存在，字幕语言 {inner_sub_lang}")
                 extract_subtitle = True
             else:
-                logger.info(f"字幕源偏好：{self._translate_preference} 未匹配到外挂或内嵌字幕,需要使用asr提取")
+                logger.info(f"字幕源偏好：{translate_preference} 未匹配到外挂或内嵌字幕,需要使用asr提取")
         else:  # english_first/origin_first
             if external_sub_exist and external_sub_lang in prefer_subtitle_langs:
-                logger.info(f"字幕源偏好：{self._translate_preference} 外挂字幕存在，字幕语言 {external_sub_lang}")
+                logger.info(f"字幕源偏好：{translate_preference} 外挂字幕存在，字幕语言 {external_sub_lang}")
                 return True, iso639.to_iso639_1(external_sub_lang), (get_sub_path(), ResolvedSource.LOCAL_EXTERNAL.value)
             elif inner_sub_exist and inner_sub_lang in prefer_subtitle_langs:
-                logger.info(f"字幕源偏好：{self._translate_preference} 内嵌字幕存在，字幕语言 {inner_sub_lang}")
+                logger.info(f"字幕源偏好：{translate_preference} 内嵌字幕存在，字幕语言 {inner_sub_lang}")
                 extract_subtitle = True
             elif external_sub_exist:
-                logger.info(f"字幕源偏好：{self._translate_preference} 外挂字幕存在，字幕语言 {external_sub_lang}")
+                logger.info(f"字幕源偏好：{translate_preference} 外挂字幕存在，字幕语言 {external_sub_lang}")
                 return True, iso639.to_iso639_1(external_sub_lang), (get_sub_path(), ResolvedSource.LOCAL_EXTERNAL.value)
             elif inner_sub_exist:
-                logger.info(f"字幕源偏好：{self._translate_preference} 内嵌字幕存在，字幕语言 {inner_sub_lang}")
+                logger.info(f"字幕源偏好：{translate_preference} 内嵌字幕存在，字幕语言 {inner_sub_lang}")
                 extract_subtitle = True
             else:
-                logger.info(f"字幕源偏好：{self._translate_preference} 未匹配到外挂或内嵌字幕,需要使用asr提取")
+                logger.info(f"字幕源偏好：{translate_preference} 未匹配到外挂或内嵌字幕,需要使用asr提取")
         # 提取内嵌字幕
         if extract_subtitle:
             return SourceResolver.extract_embedded_subtitle(
@@ -742,6 +812,8 @@ class AutoSubv3CompatMixin:
             self.add_skip_chinese_video(video_file)
             return False, "skip_chinese", None
         if ret:
+            if self._current_task_overrides() is not None:
+                logger.info("[GenSub] 当前任务临时参数：%s", self._current_task_overrides())
             return ret, lang, output
         if ret is None:
             logger.info(f"视频无声音，跳过字幕生成：{video_file}")
@@ -799,6 +871,11 @@ class AutoSubv3CompatMixin:
         )
 
     def _AutoSubv3__translate_to_zh(self, text: str, context: str = None, max_retries: int = None) -> str:
+        if getattr(self, "_openai", None) is None:
+            raise RuntimeError(
+                "当前任务要求翻译字幕，但插件未配置可用的 AI API 端点；"
+                "请先在插件设置中配置 AI API，或为本次任务选择“仅生成字幕（不翻译）”"
+            )
         return self._get_translation_service().translate_to_zh(text, context, max_retries)
 
     def _AutoSubv3__process_batch(self, all_subs: list, batch: list) -> list:

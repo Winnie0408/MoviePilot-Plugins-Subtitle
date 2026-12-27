@@ -1940,3 +1940,207 @@ def test_whisper_only_is_exposed_in_form_defaults():
     encoded = json.dumps(form, ensure_ascii=False)
     assert '"model": "whisper_only"' in encoded
     assert "仅生成字幕（不翻译）" in encoded
+
+
+def test_task_overrides_normalize_and_persist_in_task_payload(tmp_path):
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    video = tmp_path / "Movie.mkv"
+    video.write_bytes(b"video")
+
+    result = plugin.submit_tasks(
+        [str(video)],
+        source=module.TaskSource.MANUAL.value,
+        task_overrides={
+            "translate_zh": True,
+            "skip_chinese": "false",
+            "whisper_only": "inherit",
+            "translate_preference": "origin_first",
+            "faster_whisper_model": "deepdml/faster-whisper-large-v3-turbo-ct2",
+            "subtitle_output_mode": "unknown_mode",
+            "enable_asr": False,
+            "unknown_option": "ignored",
+        },
+    )
+    task = next(iter(plugin._tasks.values()))
+    payload = plugin.tasks_payload(paths=[str(video)])
+
+    assert result["added"][0]["task_overrides"] == {
+        "translate_zh": True,
+        "skip_chinese": False,
+        "translate_preference": "origin_first",
+        "faster_whisper_model": "deepdml/faster-whisper-large-v3-turbo-ct2",
+        "enable_asr": False,
+    }
+    assert task.task_overrides == result["added"][0]["task_overrides"]
+    plugin.save_tasks()
+    reloaded = plugin.load_tasks()
+    assert reloaded[task.task_id].task_overrides == result["added"][0]["task_overrides"]
+    assert payload["tasks"][0]["task_overrides"] == result["added"][0]["task_overrides"]
+    assert payload["status"]["task_override_defaults"]["translate_zh"] is True
+    assert payload["status"]["task_override_defaults"]["whisper_only"] is False
+
+
+def test_task_override_context_isolated_from_global_settings():
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    plugin._translate_zh = True
+    plugin._skip_chinese = True
+    plugin._whisper_only = False
+    plugin._subtitle_output_mode = "bilingual"
+    plugin._translate_preference = "english_first"
+
+    with plugin._task_override_context(
+        {
+            "whisper_only": True,
+            "skip_chinese": True,
+            "translate_preference": "origin_first",
+            "subtitle_output_mode": "chinese_only",
+        }
+    ):
+        assert plugin._translation_enabled() is False
+        assert plugin._skip_chinese_translation_enabled() is False
+        assert plugin._effective_option("_translate_preference", "") == "origin_first"
+        assert plugin._effective_option("_subtitle_output_mode", "") == "chinese_only"
+        plugin._set_subtitle_output_mode("bilingual")
+        assert plugin._effective_option("_subtitle_output_mode", "") == "bilingual"
+        assert plugin._subtitle_output_mode == "bilingual"
+
+    assert plugin._current_task_overrides() is None
+    assert plugin._translation_enabled() is True
+    assert plugin._skip_chinese_translation_enabled() is True
+    assert plugin._effective_option("_translate_preference", "") == "english_first"
+    assert plugin._effective_option("_subtitle_output_mode", "") == "bilingual"
+    assert plugin._skip_chinese is True
+    assert plugin._whisper_only is False
+
+
+def test_task_overrides_apply_to_pipeline_without_mutating_global(tmp_path):
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    plugin._translate_zh = True
+    plugin._skip_chinese = True
+    plugin._whisper_only = False
+    plugin._enable_asr = False
+
+    video = tmp_path / "中文视频.mkv"
+    video.write_bytes(b"video")
+    generated_source = tmp_path / "中文视频.zh.srt"
+    generated_source.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好，世界\n", encoding="utf-8")
+    captured = {}
+
+    def fake_generate(video_file, subtitle_file, enable_asr=True, **kwargs):
+        captured["enable_asr"] = enable_asr
+        return True, "zh", (generated_source, module.ResolvedSource.ASR.value)
+
+    plugin._AutoSubv3__generate_subtitle = fake_generate
+    plugin._AutoSubv3__translate_zh_subtitle = lambda *args, **kwargs: (_ for _ in ()).throw(
+        AssertionError("临时开启仅生成字幕时不应调用翻译")
+    )
+    plugin._AutoSubv3__raise_if_task_cancelled = lambda: None
+    plugin.is_video_skipped = lambda _path: False
+    plugin.is_video_skip_chinese = lambda _path: True
+    plugin._AutoSubv3__target_subtitle_exists = lambda _path: False
+    plugin._current_processing_task = module.TaskItem(
+        task_id="override-pipeline",
+        video_file=str(video),
+        source=module.TaskSource.MANUAL,
+        add_time=module.datetime.now(),
+        task_overrides={"whisper_only": True, "skip_chinese": True, "enable_asr": True},
+    )
+
+    status = plugin._AutoSubv3__process_autosub(
+        str(video),
+        source_policy=module.SourcePolicy.ASR.value,
+        task_overrides={"whisper_only": True, "skip_chinese": True, "enable_asr": True},
+    )
+
+    assert status == module.TaskStatus.COMPLETED
+    assert captured["enable_asr"] is True
+    assert (tmp_path / "中文视频.chi.srt").exists()
+    assert plugin._translate_zh is True
+    assert plugin._skip_chinese is True
+    assert plugin._whisper_only is False
+    assert plugin._enable_asr is False
+    assert plugin._current_task_overrides() is None
+
+
+def test_restart_task_overrides_inherit_original_unless_explicit(tmp_path):
+    module = load_plugin_module()
+    plugin = make_plugin(module)
+    video = tmp_path / "Movie.mkv"
+    video.write_bytes(b"video")
+    assert plugin.add_task(
+        str(video),
+        module.TaskSource.MANUAL,
+        task_overrides={"whisper_only": True, "faster_whisper_model": "large-v3"},
+    )
+    original = next(iter(plugin._tasks.values()))
+    plugin._task_queue.get_nowait()
+    original.status = module.TaskStatus.COMPLETED
+
+    def remove_reruns():
+        for task_id in [tid for tid, item in plugin._tasks.items() if item.rerun_of == original.task_id]:
+            plugin._tasks.pop(task_id, None)
+        while not plugin._task_queue.empty():
+            plugin._task_queue.get_nowait()
+
+    inherit_result = plugin.restart_tasks([original.task_id])
+    inherited = [task for task in plugin._tasks.values() if task.rerun_of == original.task_id][0]
+    assert inherit_result["added"][0]["task_overrides"] == {
+        "whisper_only": True,
+        "faster_whisper_model": "large-v3",
+    }
+    assert inherited.task_overrides == {"whisper_only": True, "faster_whisper_model": "large-v3"}
+    remove_reruns()
+
+    replace_result = plugin.restart_tasks(
+        [original.task_id],
+        task_overrides={"translate_zh": False, "translate_preference": "english_only"},
+    )
+    replaced = [task for task in plugin._tasks.values() if task.rerun_of == original.task_id][-1]
+    assert replace_result["added"][0]["task_overrides"] == {
+        "translate_zh": False,
+        "translate_preference": "english_only",
+    }
+    assert replaced.task_overrides == {"translate_zh": False, "translate_preference": "english_only"}
+    remove_reruns()
+
+    clear_result = plugin.restart_tasks([original.task_id], task_overrides={})
+    cleared = [task for task in plugin._tasks.values() if task.rerun_of == original.task_id][-1]
+    assert "task_overrides" not in clear_result["added"][0]
+    assert cleared.task_overrides == {}
+
+
+def test_queue_worker_forwards_task_overrides():
+    module = load_plugin_module()
+    queue_module = sys.modules[f"{module.__name__}.tasks.queue_worker"]
+    event = threading.Event()
+    task = module.TaskItem(
+        task_id="task-overrides",
+        video_file="/media/Movie.mkv",
+        source=module.TaskSource.MANUAL,
+        add_time=datetime.now(),
+        task_overrides={"whisper_only": True},
+    )
+    tasks = {task.task_id: task}
+    captured = {}
+
+    def process_task(*args, **kwargs):
+        captured.update(kwargs)
+        return module.TaskStatus.COMPLETED
+
+    worker = queue_module.QueueWorker(
+        event,
+        lambda: tasks,
+        lambda: event.set(),
+        process_task,
+        lambda status: "",
+        types.SimpleNamespace(info=lambda *args: None, warning=lambda *args: None, error=lambda *args: None),
+        task_queue=queue.Queue(),
+    )
+    worker.task_queue.put(task)
+
+    worker.consume()
+
+    assert captured["task_overrides"] == {"whisper_only": True}

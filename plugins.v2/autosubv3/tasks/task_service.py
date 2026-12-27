@@ -13,6 +13,7 @@ from ..core.models import (
     TaskStatus,
     TriggerType,
 )
+from ..core.task_overrides import normalize_task_overrides
 
 
 _EPISODE_TOKEN_RE = re.compile(
@@ -93,6 +94,7 @@ class TaskService:
             "reuse_source_lang": task.reuse_source_lang or "",
             "overwrite_policy": task.overwrite_policy or OverwritePolicy.SKIP.value,
             "rerun_of": task.rerun_of or "",
+            "task_overrides": dict(getattr(task, "task_overrides", None) or {}),
             "status": status.value,
             "status_label": self._plugin._status_label(status),
             "message": message,
@@ -137,6 +139,11 @@ class TaskService:
                 "fallback_enabled": bool(getattr(self._plugin, "_openai_fallback_enabled", False)),
             },
             "counts": self.task_counts(),
+            "task_override_defaults": (
+                self._plugin._task_override_defaults()
+                if hasattr(self._plugin, "_task_override_defaults")
+                else {}
+            ),
             "updated_at": latest_time,
         }
 
@@ -148,6 +155,7 @@ class TaskService:
         trigger: str = TriggerType.MANUAL.value,
         source_policy: str = SourcePolicy.AUTO.value,
         overwrite_policy: str = OverwritePolicy.SKIP.value,
+        task_overrides: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if not self._plugin._running or not self._plugin._task_queue:
             raise RuntimeError(self.status_payload()["message"])
@@ -160,6 +168,7 @@ class TaskService:
         if normalized_policy == SourcePolicy.REUSE.value:
             normalized_policy = SourcePolicy.AUTO.value
         normalized_overwrite = self._plugin._normalize_overwrite_policy(overwrite_policy)
+        base_task_overrides = normalize_task_overrides(task_overrides)
         added: List[Dict[str, Any]] = []
         skipped: List[Dict[str, str]] = []
         failed: List[Dict[str, str]] = []
@@ -208,6 +217,10 @@ class TaskService:
                     failed.append({"path": video_file, "reason": f"指定外挂字幕与视频季集号不一致：{episode_mismatch}"})
                     continue
             force_generate = task_source == TaskSource.SUBTITLE_MANUAL_UPLOAD
+            item_task_overrides = dict(base_task_overrides)
+            nested_overrides = override.get("task_overrides") or override.get("runtime_overrides")
+            if isinstance(nested_overrides, dict):
+                item_task_overrides.update(normalize_task_overrides(nested_overrides))
             if self.add_task(
                 video_file,
                 task_source,
@@ -218,11 +231,14 @@ class TaskService:
                 source_policy=item_policy,
                 overwrite_policy=self._plugin._normalize_overwrite_policy(override.get("overwrite_policy"), normalized_overwrite),
                 source_name=self._plugin._normalize_text(override.get("source_name")) or os.path.basename(source_subtitle_path),
+                task_overrides=item_task_overrides,
             ):
                 item = {"path": video_file}
                 if source_subtitle_path:
                     item["source_subtitle_name"] = os.path.basename(source_subtitle_path)
                     item["source_subtitle_lang"] = source_subtitle_lang
+                if item_task_overrides:
+                    item["task_overrides"] = dict(item_task_overrides)
                 added.append(item)
             else:
                 skipped.append({"path": video_file, "reason": "任务已存在"})
@@ -363,6 +379,7 @@ class TaskService:
         task_ids: Optional[List[str]] = None,
         source_policy: str = SourcePolicy.REUSE.value,
         overwrite_policy: str = OverwritePolicy.BACKUP_REPLACE.value,
+        task_overrides: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         filter_task_ids = {self._plugin._normalize_text(item) for item in (task_ids or []) if self._plugin._normalize_text(item)}
         if not filter_task_ids:
@@ -377,6 +394,8 @@ class TaskService:
         failed: List[Dict[str, str]] = []
         requested_policy = self._plugin._normalize_source_policy(source_policy, SourcePolicy.REUSE.value)
         requested_overwrite = self._plugin._normalize_overwrite_policy(overwrite_policy, OverwritePolicy.BACKUP_REPLACE.value)
+        overrides_explicit = task_overrides is not None
+        requested_task_overrides = normalize_task_overrides(task_overrides) if overrides_explicit else {}
         restartable_statuses = {
             TaskStatus.COMPLETED,
             TaskStatus.FAILED,
@@ -416,6 +435,11 @@ class TaskService:
             reuse_output_variant = task.output_variant if reuse_requested else ""
             reuse_output_path = task.output_path if reuse_requested and requested_overwrite == OverwritePolicy.BACKUP_REPLACE.value else ""
             reuse_source_lang = task.source_lang or task.source_subtitle_lang or ""
+            next_task_overrides = (
+                requested_task_overrides
+                if overrides_explicit
+                else normalize_task_overrides(getattr(task, "task_overrides", None))
+            )
             ok = self.add_task(
                 task.video_file,
                 task.source if isinstance(task.source, TaskSource) else TaskSource.MANUAL,
@@ -430,9 +454,13 @@ class TaskService:
                 output_variant=reuse_output_variant,
                 reuse_output_path=reuse_output_path,
                 reuse_source_lang=reuse_source_lang if reuse_requested else "",
+                task_overrides=next_task_overrides,
             )
             if ok:
-                added.append({"task_id": task_id, "path": task.video_file, "source_policy": next_policy})
+                added_item = {"task_id": task_id, "path": task.video_file, "source_policy": next_policy}
+                if next_task_overrides:
+                    added_item["task_overrides"] = dict(next_task_overrides)
+                added.append(added_item)
             else:
                 skipped.append({"task_id": task_id, "path": task.video_file, "reason": "任务已在队列中或正在处理"})
         self._logger.info(
@@ -481,6 +509,7 @@ class TaskService:
         reuse_output_path: str = "",
         reuse_source_lang: str = "",
         media_meta: Optional[Dict[str, Any]] = None,
+        task_overrides: Optional[Dict[str, Any]] = None,
     ):
         task_id = str(uuid4())
         normalized_policy = self._plugin._normalize_source_policy(source_policy)
@@ -499,6 +528,7 @@ class TaskService:
             source_policy=normalized_policy,
             overwrite_policy=self._plugin._normalize_overwrite_policy(overwrite_policy),
             rerun_of=rerun_of,
+            task_overrides=normalize_task_overrides(task_overrides),
             output_variant=self._plugin._normalize_text(output_variant),
             reuse_output_path=self._plugin._normalize_text(reuse_output_path),
             reuse_source_lang=self._plugin._normalize_text(reuse_source_lang),
@@ -523,10 +553,11 @@ class TaskService:
         self._plugin._tasks[task.task_id] = task
         self._plugin.save_tasks()
         self._logger.info(
-            "加入任务队列: %s force_generate=%s source_subtitle=%s",
+            "加入任务队列: %s force_generate=%s source_subtitle=%s task_overrides=%s",
             video_file,
             force_generate,
             os.path.basename(source_subtitle_path or "") or "-",
+            task.task_overrides or "-",
         )
         return True
 

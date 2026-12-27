@@ -187,6 +187,7 @@ class AutoSubBridge:
         trigger: str = "manual",
         source_policy: str = "auto",
         overwrite_policy: str = "skip",
+        task_overrides: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         owner = self._owner
         stream_entries = [entry for entry in target_entries if owner._is_stream_path(entry.get("path"))]
@@ -218,28 +219,25 @@ class AutoSubBridge:
             raise self._http_exception(status_code=409, detail="AI 字幕插件版本过旧，请更新到联动版")
 
         try:
+            submit_kwargs: Dict[str, Any] = {
+                "source": "subtitle_manual_upload",
+                "trigger": trigger,
+                "source_policy": source_policy,
+                "overwrite_policy": overwrite_policy,
+            }
             if subtitle_overrides:
-                result = plugin.submit_tasks(
-                    paths,
-                    source="subtitle_manual_upload",
-                    subtitle_overrides=subtitle_overrides,
-                    trigger=trigger,
-                    source_policy=source_policy,
-                    overwrite_policy=overwrite_policy,
-                )
-            else:
-                result = plugin.submit_tasks(
-                    paths,
-                    source="subtitle_manual_upload",
-                    trigger=trigger,
-                    source_policy=source_policy,
-                    overwrite_policy=overwrite_policy,
-                )
+                submit_kwargs["subtitle_overrides"] = subtitle_overrides
+            if task_overrides:
+                submit_kwargs["task_overrides"] = task_overrides
+            result = plugin.submit_tasks(paths, **submit_kwargs)
         except RuntimeError as exc:
             raise self._http_exception(status_code=409, detail=str(exc)) from exc
         except TypeError as exc:
-            if subtitle_overrides:
-                raise self._http_exception(status_code=409, detail="AI 字幕插件版本过旧，请更新到支持在线字幕输入的联动版") from exc
+            if subtitle_overrides or task_overrides:
+                raise self._http_exception(
+                    status_code=409,
+                    detail="AI 字幕插件版本过旧，请更新到支持在线字幕输入与本次任务临时设置的联动版",
+                ) from exc
             raise
         except Exception as exc:
             self._logger.error("[SubtitleManualUpload] AI 字幕任务提交失败: %s", exc)
@@ -304,6 +302,7 @@ class AutoSubBridge:
         source_subtitle_path: str = "",
         source_subtitle_lang: str = "",
         task_ids: Optional[List[str]] = None,
+        task_overrides: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         owner = self._owner
         plugin, reason = owner._autosub_plugin()
@@ -337,13 +336,15 @@ class AutoSubBridge:
                 source_subtitle_lang=source_subtitle_lang,
                 overwrite_policy=effective_overwrite_policy,
             )
-            result = self.submit_autosub_for_entries(
-                target_entries,
-                subtitle_overrides=subtitle_overrides,
-                trigger="manual",
-                source_policy="matched_external",
-                overwrite_policy=effective_overwrite_policy,
-            )
+            submit_kwargs = {
+                "subtitle_overrides": subtitle_overrides,
+                "trigger": "manual",
+                "source_policy": "matched_external",
+                "overwrite_policy": effective_overwrite_policy,
+            }
+            if task_overrides is not None:
+                submit_kwargs["task_overrides"] = task_overrides
+            result = self.submit_autosub_for_entries(target_entries, **submit_kwargs)
             result["skipped"] = [*ownership_skipped, *(result.get("skipped") or [])]
             return result
         if explicit_task_ids:
@@ -363,13 +364,23 @@ class AutoSubBridge:
                 "tasks": tasks_data,
             }
         try:
-            result = plugin.restart_tasks(
-                task_ids=restart_task_ids,
-                source_policy=source_policy,
-                overwrite_policy=overwrite_policy,
-            )
+            restart_kwargs = {
+                "task_ids": restart_task_ids,
+                "source_policy": source_policy,
+                "overwrite_policy": overwrite_policy,
+            }
+            if task_overrides is not None:
+                restart_kwargs["task_overrides"] = task_overrides
+            result = plugin.restart_tasks(**restart_kwargs)
         except RuntimeError as exc:
             raise self._http_exception(status_code=409, detail=str(exc)) from exc
+        except TypeError as exc:
+            if task_overrides is not None:
+                raise self._http_exception(
+                    status_code=409,
+                    detail="AI 字幕插件版本过旧，请更新到支持本次任务临时设置的联动版",
+                ) from exc
+            raise
         except Exception as exc:
             self._logger.error("[SubtitleManualUpload] AI 字幕任务重新生成失败: %s", exc)
             raise self._http_exception(status_code=500, detail=f"AI 字幕任务重新生成失败: {exc}") from exc

@@ -85,6 +85,7 @@ class TaskItem:
     reuse_source_lang: str = ""
     overwrite_policy: str = OverwritePolicy.SKIP.value
     rerun_of: str = ""
+    task_overrides: Dict[str, Any] = field(default_factory=dict)
     status: TaskStatus = TaskStatus.PENDING
     complete_time: datetime = None
     error_message: str = ""

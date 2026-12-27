@@ -386,6 +386,7 @@ const {
   aiTaskScopeTargets,
   aiRestartSourcePolicy,
   aiRestartSubtitlePath,
+  aiTaskOverrides,
   aiSelectedTaskIds,
   aiStatusStripRef,
   aiTaskData,
@@ -1114,6 +1115,7 @@ defineExpose({
       :mobile="isMobileViewport"
       v-model:ai-restart-source-policy="aiRestartSourcePolicy"
       v-model:ai-restart-subtitle-path="aiRestartSubtitlePath"
+      v-model:ai-task-overrides="aiTaskOverrides"
       v-model:ai-selected-task-ids="aiSelectedTaskIds"
       :ai-task-dialog-target="aiTaskDialogTarget"
       :compact-target-name="compactTargetName"

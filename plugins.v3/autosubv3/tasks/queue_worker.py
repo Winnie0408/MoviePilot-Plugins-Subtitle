@@ -169,6 +169,7 @@ class QueueWorker:
                     output_variant=task.output_variant,
                     reuse_output_path=task.reuse_output_path,
                     reuse_source_lang=task.reuse_source_lang,
+                    task_overrides=dict(getattr(task, "task_overrides", None) or {}),
                 )
                 if task.cancel_requested or task.status == TaskStatus.CANCELLED:
                     task.status = TaskStatus.CANCELLED

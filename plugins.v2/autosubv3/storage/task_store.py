@@ -41,6 +41,8 @@ class TaskStore:
                     reuse_source_lang=task_dict.get("reuse_source_lang", ""),
                     overwrite_policy=task_dict.get("overwrite_policy") or OverwritePolicy.SKIP.value,
                     rerun_of=task_dict.get("rerun_of", ""),
+                    task_overrides=dict(task_dict.get("task_overrides") or {})
+                    if isinstance(task_dict.get("task_overrides"), dict) else {},
                     status=TaskStatus(task_dict["status"]),
                     complete_time=datetime.fromisoformat(task_dict["complete_time"])
                     if task_dict.get("complete_time") else None,
@@ -75,6 +77,7 @@ class TaskStore:
             "reuse_source_lang": task.reuse_source_lang or "",
             "overwrite_policy": task.overwrite_policy or OverwritePolicy.SKIP.value,
             "rerun_of": task.rerun_of or "",
+            "task_overrides": dict(getattr(task, "task_overrides", None) or {}),
             "status": task.status.value,
             "complete_time": task.complete_time.isoformat() if task.complete_time else None,
             "error_message": task.error_message or "",
